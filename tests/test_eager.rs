@@ -1,7 +1,4 @@
-use hylic::graph::treeish;
-use hylic::fold;
-use hylic::cata::exec::{self, Executor, ExecutorExt};
-// exec::FUSED, exec::RAYON — const executor values
+use hylic::domain::shared::{self as dom, Executor, ExecutorExt};
 // Executor — trait, needed for .run()
 // ExecutorExt — for .run_lifted()
 use hylic::prelude::{ParLazy, ParEager, WorkPool, WorkPoolSpec};
@@ -57,20 +54,20 @@ fn timed(name: &str, iters: u32, expected: u64, f: impl Fn() -> u64) {
 
 fn run_case(label: &str, nodes: usize, bf: usize, gc: u64, fc: u64, iters: u32) {
     let (ch, count) = gen_tree(nodes, bf);
-    let graph = treeish(move |n: &NodeId| { if gc > 0 { black_box(busy_work(gc)); } ch[*n].clone() });
+    let graph = dom::treeish(move |n: &NodeId| { if gc > 0 { black_box(busy_work(gc)); } ch[*n].clone() });
     let init = move |_: &NodeId| { if fc > 0 { busy_work(fc) } else { 0u64 } };
     let acc = |a: &mut u64, c: &u64| { *a = a.wrapping_add(*c); };
-    let fold = fold::simple_fold(init, acc);
-    let expected = exec::FUSED.run(&fold, &graph, &ROOT);
+    let fold = dom::simple_fold(init, acc);
+    let expected = dom::FUSED.run(&fold, &graph, &ROOT);
 
     eprintln!("\n=== {} ({} nodes, bf={}) ===", label, count, bf);
-    timed("fused",        iters, expected, || exec::FUSED.run(&fold, &graph, &ROOT));
-    timed("rayon",        iters, expected, || exec::RAYON.run(&fold, &graph, &ROOT));
-    timed("parref+fused", iters, expected, || exec::FUSED.run_lifted(&ParLazy::lift(), &fold, &graph, &ROOT));
-    timed("parref+rayon", iters, expected, || exec::RAYON.run_lifted(&ParLazy::lift(), &fold, &graph, &ROOT));
+    timed("fused",        iters, expected, || dom::FUSED.run(&fold, &graph, &ROOT));
+    timed("rayon",        iters, expected, || dom::RAYON.run(&fold, &graph, &ROOT));
+    timed("parref+fused", iters, expected, || dom::FUSED.run_lifted(&ParLazy::lift(), &fold, &graph, &ROOT));
+    timed("parref+rayon", iters, expected, || dom::RAYON.run_lifted(&ParLazy::lift(), &fold, &graph, &ROOT));
     WorkPool::with(WorkPoolSpec::threads(3), |pool| {
-        timed("eager+fused", iters, expected, || exec::FUSED.run_lifted(&ParEager::lift(pool), &fold, &graph, &ROOT));
-        timed("eager+rayon", iters, expected, || exec::RAYON.run_lifted(&ParEager::lift(pool), &fold, &graph, &ROOT));
+        timed("eager+fused", iters, expected, || dom::FUSED.run_lifted(&ParEager::lift(pool), &fold, &graph, &ROOT));
+        timed("eager+rayon", iters, expected, || dom::RAYON.run_lifted(&ParEager::lift(pool), &fold, &graph, &ROOT));
     });
 }
 
