@@ -29,9 +29,14 @@ impl<N> TreeFormatCfg<N> {
         result.push_str((&self.format_n)(node).as_str());
 
         let mut childpart = String::new();
-        childpart.push_str(&self.join_left_str);
-        childpart.push_str(&processed_childstrings);
-        childpart.push_str(&self.join_right_str);
+        match childstrings.len() {
+            0 => {}
+            _ => {
+                childpart.push_str(&self.join_left_str);
+                childpart.push_str(&processed_childstrings);
+                childpart.push_str(&self.join_right_str);
+            }
+        }
 
         let pushed_childpart = push_indent(&childpart, &self.indent);
         result.push_str(&pushed_childpart);
@@ -63,8 +68,8 @@ impl <N> TreeFormatCfg<N> {
 }
 
 // implement the fold finalize on the structure
-impl <N> TreeFormatCfg<N> where 
-N: Clone + Display + 'static {
+impl <N> TreeFormatCfg<N> where
+N: Clone + 'static {
     pub fn new(
         format_n: impl Fn(&N) -> String + Send + Sync + 'static,
         separator: &str,
