@@ -4,6 +4,8 @@
 //! shapes (ExplainerHeap / ExplainerResult) are specific; naming them
 //! is documentation, not duplication.
 
+#![allow(clippy::type_complexity)] // ExplainerHeap/Result instantiations are part of the public signature
+
 use std::sync::Arc;
 
 use crate::domain::shared::fold::{self as sfold, Fold};

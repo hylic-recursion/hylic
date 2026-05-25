@@ -1,4 +1,5 @@
 #![allow(missing_docs)] // implementation surface; items documented at the trait/type they implement
+#![allow(clippy::type_complexity)] // Visit return types use impl-Trait; not aliasable on stable.
 
 use std::marker::PhantomData;
 

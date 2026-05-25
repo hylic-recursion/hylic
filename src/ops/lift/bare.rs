@@ -23,6 +23,7 @@ where D: ShapeCapable<N> + Domain<Self::N2>,
 {
     /// Apply this lift to a bare (treeish, fold) pair; return the
     /// transformed pair.
+    #[allow(clippy::type_complexity)] // tuple of two GAT projections; aliasing pulls in all 7 type params for one call site
     fn apply_bare(
         &self,
         treeish: <D as Domain<N>>::Graph<N>,

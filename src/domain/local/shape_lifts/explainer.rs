@@ -5,6 +5,7 @@
 //! domain-generic.)
 
 #![allow(missing_docs)] // module-level: public items are per-domain/per-policy mirrors of documented primitives
+#![allow(clippy::type_complexity)] // ExplainerHeap/Result instantiations are part of the public signature
 
 use std::rc::Rc;
 

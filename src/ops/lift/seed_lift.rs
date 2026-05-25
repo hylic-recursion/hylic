@@ -58,6 +58,7 @@ where D: ShapeCapable<N> + Domain<()>,
     pub(crate) grow:          <D as Domain<N>>::Grow<Seed, N>,
     pub(crate) entry_seeds:   <D as Domain<()>>::Graph<Seed>,
     pub(crate) entry_heap_fn: <D as ShapeCapable<N>>::EntryHeap<H>,
+    #[allow(clippy::type_complexity)]
     _m: PhantomData<fn() -> (D, N, Seed, H)>,
 }
 // ANCHOR_END: seed_lift_struct
