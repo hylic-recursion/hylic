@@ -20,6 +20,12 @@ pub struct StealQueue<T> {
     top: CachePad<AtomicU64>,
 }
 
+impl<T> Default for StealQueue<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T> StealQueue<T> {
     pub fn new() -> Self {
         StealQueue {

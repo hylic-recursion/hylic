@@ -17,7 +17,7 @@ impl WakeStrategy for EveryPush {
     type Spec = EveryPushSpec;
     type State = ();
 
-    fn init_state(_spec: &EveryPushSpec) -> () {}
+    fn init_state(_spec: &EveryPushSpec) {}
     fn should_notify(_state: &mut ()) -> bool { true }
     fn reset(_state: &mut ()) {}
 }

@@ -26,7 +26,7 @@ impl<N> TreeFormatCfg<N> {
     pub fn format(&self, node: &N, childstrings: &[String]) -> String {
         let processed_childstrings = childstrings.join(&self.separator);
         let mut result = String::new();
-        result.push_str((&self.format_n)(node).as_str());
+        result.push_str((self.format_n)(node).as_str());
 
         let mut childpart = String::new();
         match childstrings.len() {
@@ -54,13 +54,13 @@ impl <N> TreeFormatCfg<N> {
         F: FnOnce(FormatFn<N>) -> FormatFn<N> + 'static,
     {
         let original_format_n = self.format_n.clone();
-        return TreeFormatCfg{
+        TreeFormatCfg{
             format_n: Arc::from(f(Box::new(move |n: &N| (original_format_n)(n)))),
             separator: self.separator.clone(),
             join_left_str: self.join_left_str.clone(),
             join_right_str: self.join_right_str.clone(),
             indent: self.indent.clone(),
-        };
+        }
     }
 
 
