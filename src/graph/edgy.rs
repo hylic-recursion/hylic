@@ -12,11 +12,13 @@ use crate::ops::{TreeOps, GraphTransformsByRef};
 use crate::graph::visit::Visit;
 
 // ANCHOR: edgy_struct
+pub type VisitFn<N, E> = Arc<dyn Fn(&N, &mut dyn FnMut(&E)) + Send + Sync>;
+
 /// A `NodeT → EdgeT*` function wrapped as a clonable Arc-backed
 /// struct. When `NodeT = EdgeT` the type is typically named
 /// [`crate::graph::Treeish`].
 pub struct Edgy<NodeT, EdgeT> {
-    impl_visit: Arc<dyn Fn(&NodeT, &mut dyn FnMut(&EdgeT)) + Send + Sync>,
+    impl_visit: VisitFn<NodeT, EdgeT>,
 }
 // ANCHOR_END: edgy_struct
 
@@ -31,6 +33,7 @@ where NodeT: 'static, EdgeT: 'static,
         (self.impl_visit)(node, cb)
     }
 
+    #[allow(clippy::type_complexity)]
     pub fn at<'a>(&'a self, node: &'a NodeT) -> Visit<EdgeT, impl FnMut(&mut dyn FnMut(&EdgeT)) + 'a> {
         let f = &self.impl_visit;
         Visit::new(move |cb: &mut dyn FnMut(&EdgeT)| f(node, cb))

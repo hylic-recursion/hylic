@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use crate::domain::Shared;
+use crate::domain::shared::fold::{InitFn, AccFn, FinFn};
 use crate::ops::lift::shape::ShapeLift;
 
 // ── wrap_init / wrap_accumulate / wrap_finalize — compose-with-old ─────
@@ -19,8 +20,7 @@ impl Shared {
     {
         let w = Arc::new(wrapper);
         // init_mapper: (N → H) → (N → H). Curries the user's W with the prior init.
-        let mi = move |old: Arc<dyn Fn(&N) -> H + Send + Sync>|
-                   -> Arc<dyn Fn(&N) -> H + Send + Sync> {
+        let mi = move |old: InitFn<N, H>| -> InitFn<N, H> {
             let w = w.clone();
             Arc::new(move |n: &N| w(n, &*old))
         };
@@ -38,8 +38,7 @@ impl Shared {
         W: Fn(&mut H, &R, &dyn Fn(&mut H, &R)) + Send + Sync + 'static,
     {
         let w = Arc::new(wrapper);
-        let ma = move |old: Arc<dyn Fn(&mut H, &R) + Send + Sync>|
-                   -> Arc<dyn Fn(&mut H, &R) + Send + Sync> {
+        let ma = move |old: AccFn<H, R>| -> AccFn<H, R> {
             let w = w.clone();
             Arc::new(move |h: &mut H, r: &R| w(h, r, &*old))
         };
@@ -56,8 +55,7 @@ impl Shared {
         W: Fn(&H, &dyn Fn(&H) -> R) -> R + Send + Sync + 'static,
     {
         let w = Arc::new(wrapper);
-        let mf = move |old: Arc<dyn Fn(&H) -> R + Send + Sync>|
-                   -> Arc<dyn Fn(&H) -> R + Send + Sync> {
+        let mf = move |old: FinFn<H, R>| -> FinFn<H, R> {
             let w = w.clone();
             Arc::new(move |h: &H| w(h, &*old))
         };
@@ -83,18 +81,14 @@ impl Shared {
         // New accumulate: given the new R = (R, Extra), delegate to
         // the old accumulate with the R component.
         let ma = {
-            Arc::new(move |old: Arc<dyn Fn(&mut H, &R) + Send + Sync>|
-                       -> Arc<dyn Fn(&mut H, &(R, Extra)) + Send + Sync>
-            {
+            Arc::new(move |old: AccFn<H, R>| -> AccFn<H, (R, Extra)> {
                 Arc::new(move |h: &mut H, r: &(R, Extra)| old(h, &r.0))
             })
         };
         // New finalize: pair (R, Extra).
         let mf = {
             let m = m.clone();
-            Arc::new(move |old: Arc<dyn Fn(&H) -> R + Send + Sync>|
-                       -> Arc<dyn Fn(&H) -> (R, Extra) + Send + Sync>
-            {
+            Arc::new(move |old: FinFn<H, R>| -> FinFn<H, (R, Extra)> {
                 let m = m.clone();
                 Arc::new(move |h: &H| {
                     let r = old(h);
@@ -122,18 +116,14 @@ impl Shared {
         let bwd = Arc::new(backward);
         let ma = {
             let bwd = bwd.clone();
-            Arc::new(move |old: Arc<dyn Fn(&mut H, &R) + Send + Sync>|
-                       -> Arc<dyn Fn(&mut H, &RNew) + Send + Sync>
-            {
+            Arc::new(move |old: AccFn<H, R>| -> AccFn<H, RNew> {
                 let bwd = bwd.clone();
                 Arc::new(move |h: &mut H, r: &RNew| old(h, &bwd(r)))
             })
         };
         let mf = {
             let fwd = fwd.clone();
-            Arc::new(move |old: Arc<dyn Fn(&H) -> R + Send + Sync>|
-                       -> Arc<dyn Fn(&H) -> RNew + Send + Sync>
-            {
+            Arc::new(move |old: FinFn<H, R>| -> FinFn<H, RNew> {
                 let fwd = fwd.clone();
                 Arc::new(move |h: &H| fwd(&old(h)))
             })

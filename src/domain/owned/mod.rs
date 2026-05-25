@@ -20,10 +20,14 @@ pub const fn exec<S>(s: S) -> Exec<super::Owned, S> { Exec::new(s) }
 
 // ── Fold ──────────────────────────────────────────
 
+pub type InitFn<N, H> = Box<dyn Fn(&N) -> H>;
+pub type AccFn<H, R>  = Box<dyn Fn(&mut H, &R)>;
+pub type FinFn<H, R>  = Box<dyn Fn(&H) -> R>;
+
 pub struct Fold<N, H, R> {
-    impl_init: Box<dyn Fn(&N) -> H>,
-    impl_accumulate: Box<dyn Fn(&mut H, &R)>,
-    impl_finalize: Box<dyn Fn(&H) -> R>,
+    impl_init: InitFn<N, H>,
+    impl_accumulate: AccFn<H, R>,
+    impl_finalize: FinFn<H, R>,
 }
 
 impl<N: 'static, H: 'static, R: 'static> Fold<N, H, R> {

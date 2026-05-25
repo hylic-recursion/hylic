@@ -15,11 +15,15 @@ use std::sync::Arc;
 use crate::ops::{FoldOps, FoldTransformsByRef};
 use crate::domain::fold_combinators as combinators;
 
+pub type InitFn<N, H> = Arc<dyn Fn(&N) -> H + Send + Sync>;
+pub type AccFn<H, R>  = Arc<dyn Fn(&mut H, &R) + Send + Sync>;
+pub type FinFn<H, R>  = Arc<dyn Fn(&H) -> R + Send + Sync>;
+
 // ANCHOR: fold_struct
 pub struct Fold<N, H, R> {
-    pub(crate) impl_init: Arc<dyn Fn(&N) -> H + Send + Sync>,
-    pub(crate) impl_accumulate: Arc<dyn Fn(&mut H, &R) + Send + Sync>,
-    pub(crate) impl_finalize: Arc<dyn Fn(&H) -> R + Send + Sync>,
+    pub(crate) impl_init: InitFn<N, H>,
+    pub(crate) impl_accumulate: AccFn<H, R>,
+    pub(crate) impl_finalize: FinFn<H, R>,
 }
 // ANCHOR_END: fold_struct
 
@@ -44,15 +48,15 @@ impl<N: 'static, H: 'static, R: 'static> FoldOps<N, H, R> for Fold<N, H, R> {
 impl<N, H, R> FoldTransformsByRef<N, H, R> for Fold<N, H, R>
 where N: 'static, H: 'static, R: 'static,
 {
-    type Init = Arc<dyn Fn(&N) -> H + Send + Sync>;
-    type Acc  = Arc<dyn Fn(&mut H, &R) + Send + Sync>;
-    type Fin  = Arc<dyn Fn(&H) -> R + Send + Sync>;
+    type Init = InitFn<N, H>;
+    type Acc  = AccFn<H, R>;
+    type Fin  = FinFn<H, R>;
 
     type Out<N2, H2, R2> = Fold<N2, H2, R2> where N2: 'static, H2: 'static, R2: 'static;
 
-    type OutInit<N2, H2> = Arc<dyn Fn(&N2) -> H2 + Send + Sync> where N2: 'static, H2: 'static;
-    type OutAcc<H2, R2>  = Arc<dyn Fn(&mut H2, &R2) + Send + Sync> where H2: 'static, R2: 'static;
-    type OutFin<H2, R2>  = Arc<dyn Fn(&H2) -> R2 + Send + Sync>   where H2: 'static, R2: 'static;
+    type OutInit<N2, H2> = InitFn<N2, H2> where N2: 'static, H2: 'static;
+    type OutAcc<H2, R2>  = AccFn<H2, R2>  where H2: 'static, R2: 'static;
+    type OutFin<H2, R2>  = FinFn<H2, R2>  where H2: 'static, R2: 'static;
 
     fn map_phases<N2, H2, R2, MI, MA, MF>(
         &self,

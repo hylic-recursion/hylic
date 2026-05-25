@@ -6,6 +6,7 @@
 use std::rc::Rc;
 
 use crate::domain::Local;
+use crate::domain::local::{InitFn, AccFn, FinFn};
 use crate::ops::lift::shape::ShapeLift;
 
 impl Local {
@@ -15,7 +16,7 @@ impl Local {
         W: Fn(&N, &dyn Fn(&N) -> H) -> H + 'static,
     {
         let w = Rc::new(wrapper);
-        let mi = move |old: Rc<dyn Fn(&N) -> H>| -> Rc<dyn Fn(&N) -> H> {
+        let mi = move |old: InitFn<N, H>| -> InitFn<N, H> {
             let w = w.clone();
             Rc::new(move |n: &N| w(n, &*old))
         };
@@ -32,7 +33,7 @@ impl Local {
         W: Fn(&mut H, &R, &dyn Fn(&mut H, &R)) + 'static,
     {
         let w = Rc::new(wrapper);
-        let ma = move |old: Rc<dyn Fn(&mut H, &R)>| -> Rc<dyn Fn(&mut H, &R)> {
+        let ma = move |old: AccFn<H, R>| -> AccFn<H, R> {
             let w = w.clone();
             Rc::new(move |h: &mut H, r: &R| w(h, r, &*old))
         };
@@ -49,7 +50,7 @@ impl Local {
         W: Fn(&H, &dyn Fn(&H) -> R) -> R + 'static,
     {
         let w = Rc::new(wrapper);
-        let mf = move |old: Rc<dyn Fn(&H) -> R>| -> Rc<dyn Fn(&H) -> R> {
+        let mf = move |old: FinFn<H, R>| -> FinFn<H, R> {
             let w = w.clone();
             Rc::new(move |h: &H| w(h, &*old))
         };
@@ -68,16 +69,12 @@ impl Local {
         M: Fn(&R) -> Extra + 'static,
     {
         let m = Rc::new(mapper);
-        let ma = Rc::new(move |old: Rc<dyn Fn(&mut H, &R)>|
-                           -> Rc<dyn Fn(&mut H, &(R, Extra))>
-        {
+        let ma = Rc::new(move |old: AccFn<H, R>| -> AccFn<H, (R, Extra)> {
             Rc::new(move |h: &mut H, r: &(R, Extra)| old(h, &r.0))
         });
         let mf = {
             let m = m.clone();
-            Rc::new(move |old: Rc<dyn Fn(&H) -> R>|
-                       -> Rc<dyn Fn(&H) -> (R, Extra)>
-            {
+            Rc::new(move |old: FinFn<H, R>| -> FinFn<H, (R, Extra)> {
                 let m = m.clone();
                 Rc::new(move |h: &H| {
                     let r = old(h);
@@ -105,18 +102,14 @@ impl Local {
         let bwd = Rc::new(backward);
         let ma = {
             let bwd = bwd.clone();
-            Rc::new(move |old: Rc<dyn Fn(&mut H, &R)>|
-                       -> Rc<dyn Fn(&mut H, &RNew)>
-            {
+            Rc::new(move |old: AccFn<H, R>| -> AccFn<H, RNew> {
                 let bwd = bwd.clone();
                 Rc::new(move |h: &mut H, r: &RNew| old(h, &bwd(r)))
             })
         };
         let mf = {
             let fwd = fwd.clone();
-            Rc::new(move |old: Rc<dyn Fn(&H) -> R>|
-                       -> Rc<dyn Fn(&H) -> RNew>
-            {
+            Rc::new(move |old: FinFn<H, R>| -> FinFn<H, RNew> {
                 let fwd = fwd.clone();
                 Rc::new(move |h: &H| fwd(&old(h)))
             })

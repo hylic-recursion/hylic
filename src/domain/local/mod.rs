@@ -26,10 +26,14 @@ pub const fn exec<S>(s: S) -> Exec<super::Local, S> { Exec::new(s) }
 
 // ── Fold ──────────────────────────────────────────
 
+pub type InitFn<N, H> = Rc<dyn Fn(&N) -> H>;
+pub type AccFn<H, R>  = Rc<dyn Fn(&mut H, &R)>;
+pub type FinFn<H, R>  = Rc<dyn Fn(&H) -> R>;
+
 pub struct Fold<N, H, R> {
-    pub(crate) impl_init: Rc<dyn Fn(&N) -> H>,
-    pub(crate) impl_accumulate: Rc<dyn Fn(&mut H, &R)>,
-    pub(crate) impl_finalize: Rc<dyn Fn(&H) -> R>,
+    pub(crate) impl_init: InitFn<N, H>,
+    pub(crate) impl_accumulate: AccFn<H, R>,
+    pub(crate) impl_finalize: FinFn<H, R>,
 }
 
 impl<N, H, R> Clone for Fold<N, H, R> {
@@ -71,15 +75,15 @@ impl<N: 'static, H: 'static, R: 'static> FoldOps<N, H, R> for Fold<N, H, R> {
 impl<N, H, R> FoldTransformsByRef<N, H, R> for Fold<N, H, R>
 where N: 'static, H: 'static, R: 'static,
 {
-    type Init = Rc<dyn Fn(&N) -> H>;
-    type Acc  = Rc<dyn Fn(&mut H, &R)>;
-    type Fin  = Rc<dyn Fn(&H) -> R>;
+    type Init = InitFn<N, H>;
+    type Acc  = AccFn<H, R>;
+    type Fin  = FinFn<H, R>;
 
     type Out<N2, H2, R2> = Fold<N2, H2, R2> where N2: 'static, H2: 'static, R2: 'static;
 
-    type OutInit<N2, H2> = Rc<dyn Fn(&N2) -> H2> where N2: 'static, H2: 'static;
-    type OutAcc<H2, R2>  = Rc<dyn Fn(&mut H2, &R2)> where H2: 'static, R2: 'static;
-    type OutFin<H2, R2>  = Rc<dyn Fn(&H2) -> R2>   where H2: 'static, R2: 'static;
+    type OutInit<N2, H2> = InitFn<N2, H2> where N2: 'static, H2: 'static;
+    type OutAcc<H2, R2>  = AccFn<H2, R2>  where H2: 'static, R2: 'static;
+    type OutFin<H2, R2>  = FinFn<H2, R2>  where H2: 'static, R2: 'static;
 
     fn map_phases<N2, H2, R2, MI, MA, MF>(
         &self,

@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use crate::domain::shared::fold::Fold;
+use crate::domain::shared::fold::{Fold, InitFn, AccFn, FinFn};
 use crate::domain::Shared;
 use crate::graph::Edgy;
 use crate::ops::lift::capability::ShapeCapable;
@@ -25,23 +25,17 @@ use crate::ops::lift::shape::ShapeLift;
 
 impl Shared {
     pub(crate) fn identity_init_mapper<N, H>()
-        -> impl Fn(Arc<dyn Fn(&N) -> H + Send + Sync>)
-               -> Arc<dyn Fn(&N) -> H + Send + Sync>
-            + Send + Sync + Clone + 'static
+        -> impl Fn(InitFn<N, H>) -> InitFn<N, H> + Send + Sync + Clone + 'static
     where N: 'static, H: 'static,
     { |init| init }
 
     pub(crate) fn identity_acc_mapper<H, R>()
-        -> impl Fn(Arc<dyn Fn(&mut H, &R) + Send + Sync>)
-               -> Arc<dyn Fn(&mut H, &R) + Send + Sync>
-            + Send + Sync + Clone + 'static
+        -> impl Fn(AccFn<H, R>) -> AccFn<H, R> + Send + Sync + Clone + 'static
     where H: 'static, R: 'static,
     { |acc| acc }
 
     pub(crate) fn identity_fin_mapper<H, R>()
-        -> impl Fn(Arc<dyn Fn(&H) -> R + Send + Sync>)
-               -> Arc<dyn Fn(&H) -> R + Send + Sync>
-            + Send + Sync + Clone + 'static
+        -> impl Fn(FinFn<H, R>) -> FinFn<H, R> + Send + Sync + Clone + 'static
     where H: 'static, R: 'static,
     { |fin| fin }
 }
@@ -56,15 +50,9 @@ impl Shared {
     where
         N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
         NewH: Clone + 'static, NewR: Clone + 'static,
-        MI: Fn(Arc<dyn Fn(&N) -> H + Send + Sync>)
-            -> Arc<dyn Fn(&N) -> NewH + Send + Sync>
-            + Send + Sync + 'static,
-        MA: Fn(Arc<dyn Fn(&mut H, &R) + Send + Sync>)
-            -> Arc<dyn Fn(&mut NewH, &NewR) + Send + Sync>
-            + Send + Sync + 'static,
-        MF: Fn(Arc<dyn Fn(&H) -> R + Send + Sync>)
-            -> Arc<dyn Fn(&NewH) -> NewR + Send + Sync>
-            + Send + Sync + 'static,
+        MI: Fn(InitFn<N, H>) -> InitFn<N, NewH>  + Send + Sync + 'static,
+        MA: Fn(AccFn<H, R>)  -> AccFn<NewH, NewR> + Send + Sync + 'static,
+        MF: Fn(FinFn<H, R>)  -> FinFn<NewH, NewR> + Send + Sync + 'static,
     {
         let mi = Arc::new(mi);
         let ma = Arc::new(ma);

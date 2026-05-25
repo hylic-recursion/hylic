@@ -8,8 +8,10 @@ use either::Either;
 use crate::ops::{TreeOps, GraphTransformsByValue};
 use crate::graph::visit::Visit;
 
+pub type VisitFn<N, E> = Box<dyn Fn(&N, &mut dyn FnMut(&E))>;
+
 pub struct Edgy<NodeT, EdgeT> {
-    impl_visit: Box<dyn Fn(&NodeT, &mut dyn FnMut(&EdgeT))>,
+    impl_visit: VisitFn<NodeT, EdgeT>,
 }
 
 impl<NodeT, EdgeT> Edgy<NodeT, EdgeT>
@@ -19,6 +21,7 @@ where NodeT: 'static, EdgeT: 'static,
         (self.impl_visit)(node, cb)
     }
 
+    #[allow(clippy::type_complexity)]
     pub fn at<'a>(&'a self, node: &'a NodeT) -> Visit<EdgeT, impl FnMut(&mut dyn FnMut(&EdgeT)) + 'a> {
         let f = &self.impl_visit;
         Visit::new(move |cb: &mut dyn FnMut(&EdgeT)| f(node, cb))

@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use crate::domain::local::Fold;
+use crate::domain::local::{Fold, InitFn, AccFn, FinFn};
 use crate::domain::local::edgy::Edgy;
 use crate::domain::Local;
 use crate::ops::lift::capability::ShapeCapable;
@@ -12,17 +12,17 @@ use crate::ops::lift::shape::ShapeLift;
 
 impl Local {
     pub(crate) fn identity_init_mapper<N, H>()
-        -> impl Fn(Rc<dyn Fn(&N) -> H>) -> Rc<dyn Fn(&N) -> H> + Clone + 'static
+        -> impl Fn(InitFn<N, H>) -> InitFn<N, H> + Clone + 'static
     where N: 'static, H: 'static,
     { |init| init }
 
     pub(crate) fn identity_acc_mapper<H, R>()
-        -> impl Fn(Rc<dyn Fn(&mut H, &R)>) -> Rc<dyn Fn(&mut H, &R)> + Clone + 'static
+        -> impl Fn(AccFn<H, R>) -> AccFn<H, R> + Clone + 'static
     where H: 'static, R: 'static,
     { |acc| acc }
 
     pub(crate) fn identity_fin_mapper<H, R>()
-        -> impl Fn(Rc<dyn Fn(&H) -> R>) -> Rc<dyn Fn(&H) -> R> + Clone + 'static
+        -> impl Fn(FinFn<H, R>) -> FinFn<H, R> + Clone + 'static
     where H: 'static, R: 'static,
     { |fin| fin }
 }
@@ -34,9 +34,9 @@ impl Local {
     where
         N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
         NewH: Clone + 'static, NewR: Clone + 'static,
-        MI: Fn(Rc<dyn Fn(&N) -> H>) -> Rc<dyn Fn(&N) -> NewH> + 'static,
-        MA: Fn(Rc<dyn Fn(&mut H, &R)>) -> Rc<dyn Fn(&mut NewH, &NewR)> + 'static,
-        MF: Fn(Rc<dyn Fn(&H) -> R>) -> Rc<dyn Fn(&NewH) -> NewR> + 'static,
+        MI: Fn(InitFn<N, H>) -> InitFn<N, NewH>  + 'static,
+        MA: Fn(AccFn<H, R>)  -> AccFn<NewH, NewR> + 'static,
+        MF: Fn(FinFn<H, R>)  -> FinFn<NewH, NewR> + 'static,
     {
         let mi = Rc::new(mi);
         let ma = Rc::new(ma);
