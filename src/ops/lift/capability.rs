@@ -59,11 +59,11 @@ pub trait ShapeCapable<N: 'static>: Domain<N> {
     /// produce the fused `Graph<N>` (treeish). Needed by
     /// `SeedPipeline::with_constructed` which yields a treeish over
     /// N to the executor.
-    fn fuse_grow_with_seeds<Seed: 'static>(
+    fn fuse_grow_with_seeds<Seed>(
         grow:  <Self as Domain<N>>::Grow<Seed, N>,
         seeds: <Self as Domain<N>>::Graph<Seed>,
     ) -> <Self as Domain<N>>::Graph<N>
-    where Seed: Clone;
+    where Seed: Clone + 'static;
 
     /// Storage type for `SeedLift`'s entry-heap thunk: a
     /// `Fn() -> H` whose backing pointer matches the domain's

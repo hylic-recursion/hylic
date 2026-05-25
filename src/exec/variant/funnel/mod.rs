@@ -38,14 +38,7 @@ pub struct Spec<P: FunnelPolicy = policy::Default> {
 // ANCHOR_END: funnel_spec
 
 impl<P: FunnelPolicy> Clone for Spec<P> {
-    fn clone(&self) -> Self {
-        Spec {
-            default_pool_size: self.default_pool_size,
-            queue: self.queue,
-            accumulate: self.accumulate,
-            wake: self.wake,
-        }
-    }
+    fn clone(&self) -> Self { *self }
 }
 impl<P: FunnelPolicy> Copy for Spec<P> {}
 

@@ -11,7 +11,7 @@ use super::core::Lift;
 pub struct IdentityLift;
 // ANCHOR_END: identity_lift
 
-impl Clone for IdentityLift { fn clone(&self) -> Self { IdentityLift } }
+impl Clone for IdentityLift { fn clone(&self) -> Self { *self } }
 impl Copy for IdentityLift {}
 
 impl<D, N, H, R> Lift<D, N, H, R> for IdentityLift
