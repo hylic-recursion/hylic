@@ -209,7 +209,7 @@ mod tests {
                 b.wait();
                 let pos = (t as u64) * (SEGMENT_SIZE as u64);
                 let slot = table.get_slot(pos);
-                unsafe { slot.write(t as i32 * 100); }
+                unsafe { slot.write(t * 100); }
             })
         }).collect();
 
@@ -220,7 +220,7 @@ mod tests {
             let pos = (t as u64) * (SEGMENT_SIZE as u64);
             let slot = table.get_slot(pos);
             assert!(slot.try_steal());
-            assert_eq!(unsafe { slot.read() }, t as i32 * 100);
+            assert_eq!(unsafe { slot.read() }, t * 100);
         }
     }
 }

@@ -256,9 +256,8 @@ mod tests {
 
         let mut pushed = 0;
         while stolen.load(Ordering::Relaxed) < n {
-            if pushed < n * 2 {
-                if d.push(pushed).is_ok() { pushed += 1; }
-            }
+            if pushed < n * 2
+                && d.push(pushed).is_ok() { pushed += 1; }
             if d.pop().is_some() {
                 stolen.fetch_add(1, Ordering::Relaxed);
             }

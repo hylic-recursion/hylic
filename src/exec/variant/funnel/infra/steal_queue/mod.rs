@@ -231,8 +231,8 @@ mod tests {
         }
         producer.join().unwrap();
 
-        for i in 0..n {
-            assert_eq!(stolen[i], i);
+        for (i, v) in stolen.iter().enumerate().take(n) {
+            assert_eq!(*v, i);
         }
     }
 
@@ -267,7 +267,7 @@ mod tests {
             stealers.push(std::thread::spawn(move || {
                 b.wait();
                 loop {
-                    if let Some(_) = q.steal() {
+                    if q.steal().is_some() {
                         count.fetch_add(1, Ordering::AcqRel);
                     } else if done.load(Ordering::Acquire) && q.is_empty() {
                         break;
@@ -282,7 +282,7 @@ mod tests {
         producers_done.store(true, Ordering::Release);
         for h in stealers { h.join().unwrap(); }
 
-        while let Some(_) = q.steal() { stolen_count.fetch_add(1, Ordering::Relaxed); }
+        while q.steal().is_some() { stolen_count.fetch_add(1, Ordering::Relaxed); }
         assert_eq!(stolen_count.load(Ordering::Relaxed), total);
     }
 

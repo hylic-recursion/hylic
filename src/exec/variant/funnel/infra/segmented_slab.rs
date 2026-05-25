@@ -265,7 +265,7 @@ mod tests {
                 let b = barrier.clone();
                 std::thread::spawn(move || {
                     b.wait();
-                    s.alloc(t as i32)
+                    s.alloc(t)
                 })
             }).collect();
             let indices: Vec<u32> = handles.into_iter().map(|h| h.join().unwrap()).collect();

@@ -267,7 +267,7 @@ fn thread_participation_diagnostic() {
             let tid = std::thread::current().id();
             // SAFETY: ThreadId is repr(transparent) over NonZeroU64;
             // test-only reinterpretation to derive a per-thread bit.
-            let tid_bits = unsafe { std::mem::transmute::<_, u64>(tid) };
+            let tid_bits = unsafe { std::mem::transmute::<std::thread::ThreadId, u64>(tid) };
             // Use low bits of tid as a hash into 64-bit mask
             let bit = (tid_bits % 64) as u32;
             p.fetch_or(1u64 << bit, std::sync::atomic::Ordering::Relaxed);

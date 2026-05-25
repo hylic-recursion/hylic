@@ -49,7 +49,7 @@ impl TraceLog {
             // SAFETY (transmute): ThreadId is repr(transparent) over a
             // NonZeroU64 on stable Rust; reinterpreting its bits is
             // stable enough for test diagnostics.
-            let tid_u64 = unsafe { std::mem::transmute::<_, u64>(tid) };
+            let tid_u64 = unsafe { std::mem::transmute::<std::thread::ThreadId, u64>(tid) };
             // SAFETY (write): `idx` came from fetch_add on `len`, so
             // this slot is exclusively ours.
             unsafe {
