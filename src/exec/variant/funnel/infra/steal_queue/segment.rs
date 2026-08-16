@@ -31,7 +31,7 @@ impl<T> Segment<T> {
     }
 }
 
-/// Table of lazily-allocated segments. Maps position → &Slot<T>.
+/// Table of lazily-allocated segments. Maps position → `&Slot<T>`.
 ///
 /// Thread-safe: concurrent `get_slot` calls for the same position
 /// are safe — exactly one thread allocates the segment (CAS), losers

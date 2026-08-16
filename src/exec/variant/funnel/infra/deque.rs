@@ -19,7 +19,7 @@ use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicIsize, Ordering, fence};
 
 /// A slot in the deque buffer. ManuallyDrop prevents the speculative-read
-/// double-free: reads produce ManuallyDrop<T> which has a no-op destructor.
+/// double-free: reads produce `ManuallyDrop<T>` which has a no-op destructor.
 /// Only the thread that wins the ownership race calls into_inner().
 struct Slot<T>(UnsafeCell<MaybeUninit<ManuallyDrop<T>>>);
 
