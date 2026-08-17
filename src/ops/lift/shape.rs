@@ -16,62 +16,78 @@ use crate::ops::lift::core::Lift;
 /// lift except `SeedLift` is a `ShapeLift` with appropriate xforms.
 #[must_use]
 pub struct ShapeLift<D, N, H, R, N2, H2, R2>
-where D: ShapeCapable<N> + Domain<N2>,
-      N:  Clone + 'static, H:  Clone + 'static, R:  Clone + 'static,
-      N2: Clone + 'static, H2: Clone + 'static, R2: Clone + 'static,
+where
+    D: ShapeCapable<N> + Domain<N2>,
+    N: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
+    N2: Clone + 'static,
+    H2: Clone + 'static,
+    R2: Clone + 'static,
 {
     pub(crate) treeish_xform: D::TreeishXform<N2>,
-    pub(crate) fold_xform:    D::FoldXform<H, R, N2, H2, R2>,
+    pub(crate) fold_xform: D::FoldXform<H, R, N2, H2, R2>,
 }
 // ANCHOR_END: shape_lift_struct
 
 impl<D, N, H, R, N2, H2, R2> Clone for ShapeLift<D, N, H, R, N2, H2, R2>
-where D: ShapeCapable<N> + Domain<N2>,
-      N:  Clone + 'static, H:  Clone + 'static, R:  Clone + 'static,
-      N2: Clone + 'static, H2: Clone + 'static, R2: Clone + 'static,
+where
+    D: ShapeCapable<N> + Domain<N2>,
+    N: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
+    N2: Clone + 'static,
+    H2: Clone + 'static,
+    R2: Clone + 'static,
 {
     fn clone(&self) -> Self {
         ShapeLift {
             treeish_xform: self.treeish_xform.clone(),
-            fold_xform:    self.fold_xform.clone(),
+            fold_xform: self.fold_xform.clone(),
         }
     }
 }
 
 impl<D, N, H, R, N2, H2, R2> ShapeLift<D, N, H, R, N2, H2, R2>
-where D: ShapeCapable<N> + Domain<N2>,
-      N:  Clone + 'static, H:  Clone + 'static, R:  Clone + 'static,
-      N2: Clone + 'static, H2: Clone + 'static, R2: Clone + 'static,
+where
+    D: ShapeCapable<N> + Domain<N2>,
+    N: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
+    N2: Clone + 'static,
+    H2: Clone + 'static,
+    R2: Clone + 'static,
 {
     /// Construct a `ShapeLift` from per-slot xforms. Normally
     /// users call one of the domain-level convenience constructors
     /// (e.g. `Shared::wrap_init_lift`) rather than this directly.
-    pub fn new(
-        treeish_xform: D::TreeishXform<N2>,
-        fold_xform:    D::FoldXform<H, R, N2, H2, R2>,
-    ) -> Self {
-        ShapeLift { treeish_xform, fold_xform }
+    pub fn new(treeish_xform: D::TreeishXform<N2>, fold_xform: D::FoldXform<H, R, N2, H2, R2>) -> Self {
+        ShapeLift {
+            treeish_xform,
+            fold_xform,
+        }
     }
 }
 
-impl<D, N, H, R, N2, H2, R2> Lift<D, N, H, R>
-    for ShapeLift<D, N, H, R, N2, H2, R2>
-where D: ShapeCapable<N> + Domain<N2>,
-      N:  Clone + 'static, H:  Clone + 'static, R:  Clone + 'static,
-      N2: Clone + 'static, H2: Clone + 'static, R2: Clone + 'static,
+impl<D, N, H, R, N2, H2, R2> Lift<D, N, H, R> for ShapeLift<D, N, H, R, N2, H2, R2>
+where
+    D: ShapeCapable<N> + Domain<N2>,
+    N: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
+    N2: Clone + 'static,
+    H2: Clone + 'static,
+    R2: Clone + 'static,
 {
-    type N2   = N2;
+    type N2 = N2;
     type MapH = H2;
     type MapR = R2;
 
     fn apply<T>(
         &self,
         treeish: <D as Domain<N>>::Graph<N>,
-        fold:    <D as Domain<N>>::Fold<H, R>,
-        cont: impl FnOnce(
-            <D as Domain<N2>>::Graph<N2>,
-            <D as Domain<N2>>::Fold<H2, R2>,
-        ) -> T,
+        fold: <D as Domain<N>>::Fold<H, R>,
+        cont: impl FnOnce(<D as Domain<N2>>::Graph<N2>, <D as Domain<N2>>::Fold<H2, R2>) -> T,
     ) -> T {
         cont(
             D::apply_treeish_xform::<N2>(&self.treeish_xform, treeish),

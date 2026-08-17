@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub(crate) struct Token(u32);
 
 impl Token {
-    pub fn epoch(self) -> u32 { self.0 }
+    pub fn epoch(self) -> u32 {
+        self.0
+    }
 }
 
 pub(crate) struct EventCount {
@@ -19,7 +21,11 @@ pub(crate) struct EventCount {
 }
 
 impl EventCount {
-    pub fn new() -> Self { EventCount { epoch: AtomicU32::new(0) } }
+    pub fn new() -> Self {
+        EventCount {
+            epoch: AtomicU32::new(0),
+        }
+    }
 
     /// Snapshot the current epoch. Call BEFORE checking conditions.
     pub fn prepare(&self) -> Token {
@@ -56,7 +62,7 @@ mod tests {
         let ec = EventCount::new();
         let token = ec.prepare();
         ec.notify_one(); // epoch changes
-        ec.wait(token);  // returns immediately — epoch != token
+        ec.wait(token); // returns immediately — epoch != token
     }
 
     #[test]
@@ -88,7 +94,9 @@ mod tests {
         let handle = std::thread::spawn(move || {
             loop {
                 let token = ec2.prepare();
-                if sd2.load(Ordering::Acquire) { return; }
+                if sd2.load(Ordering::Acquire) {
+                    return;
+                }
                 ec2.wait(token);
             }
         });
@@ -109,7 +117,9 @@ mod tests {
             let c2 = counter.clone();
             let handle = std::thread::spawn(move || {
                 let token = ec2.prepare();
-                if c2.load(Ordering::Acquire) > 0 { return; }
+                if c2.load(Ordering::Acquire) > 0 {
+                    return;
+                }
                 ec2.wait(token);
             });
             counter.store(1, Ordering::Release);

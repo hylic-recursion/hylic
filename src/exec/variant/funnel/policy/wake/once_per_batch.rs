@@ -18,13 +18,19 @@ impl WakeStrategy for OncePerBatch {
     type Spec = OncePerBatchSpec;
     type State = bool;
 
-    fn init_state(_spec: &OncePerBatchSpec) -> bool { false }
+    fn init_state(_spec: &OncePerBatchSpec) -> bool {
+        false
+    }
 
     fn should_notify(notified: &mut bool) -> bool {
-        if *notified { return false; }
+        if *notified {
+            return false;
+        }
         *notified = true;
         true
     }
 
-    fn reset(notified: &mut bool) { *notified = false; }
+    fn reset(notified: &mut bool) {
+        *notified = false;
+    }
 }

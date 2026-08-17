@@ -9,8 +9,8 @@
 //! segment if needed. Concurrent `get_slot` calls for the same segment
 //! race on the AtomicPtr — one allocates, losers free their allocation.
 
-use std::sync::atomic::{AtomicPtr, Ordering};
 use super::slot::Slot;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// Number of slots per segment. Power of 2 for masking.
 pub const SEGMENT_SIZE: usize = 64;
@@ -23,7 +23,9 @@ pub struct Segment<T> {
 impl<T> Segment<T> {
     fn new() -> Self {
         let slots: Vec<Slot<T>> = (0..SEGMENT_SIZE).map(|_| Slot::new()).collect();
-        Segment { slots: slots.into_boxed_slice() }
+        Segment {
+            slots: slots.into_boxed_slice(),
+        }
     }
 
     pub fn slot(&self, index: usize) -> &Slot<T> {
@@ -54,9 +56,12 @@ const MAX_SEGMENTS: usize = 4096;
 
 impl<T> SegmentTable<T> {
     pub fn new() -> Self {
-        let table: Vec<AtomicPtr<Segment<T>>> =
-            (0..MAX_SEGMENTS).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect();
-        SegmentTable { table: table.into_boxed_slice() }
+        let table: Vec<AtomicPtr<Segment<T>>> = (0..MAX_SEGMENTS)
+            .map(|_| AtomicPtr::new(std::ptr::null_mut()))
+            .collect();
+        SegmentTable {
+            table: table.into_boxed_slice(),
+        }
     }
 
     /// Get the slot at the given global position.
@@ -66,7 +71,10 @@ impl<T> SegmentTable<T> {
     pub fn get_slot(&self, pos: u64) -> &Slot<T> {
         let seg_idx = (pos as usize) / SEGMENT_SIZE;
         let slot_idx = (pos as usize) % SEGMENT_SIZE;
-        assert!(seg_idx < MAX_SEGMENTS, "position {pos} exceeds segment table capacity");
+        assert!(
+            seg_idx < MAX_SEGMENTS,
+            "position {pos} exceeds segment table capacity"
+        );
         let segment = self.ensure_segment(seg_idx);
         segment.slot(slot_idx)
     }
@@ -99,7 +107,9 @@ impl<T> SegmentTable<T> {
                 // SAFETY (drop): CAS failed, so new_ptr is still owned
                 // by us and can be freed. (existing): the winner's
                 // allocation is owned by the table and live for &self.
-                unsafe { drop(Box::from_raw(new_ptr)); }
+                unsafe {
+                    drop(Box::from_raw(new_ptr));
+                }
                 unsafe { &*existing }
             }
         }
@@ -114,7 +124,9 @@ impl<T> Drop for SegmentTable<T> {
                 // SAFETY: non-null segment pointers came from
                 // Box::into_raw in ensure_segment. &mut self gives us
                 // exclusive access during drop.
-                unsafe { drop(Box::from_raw(ptr)); }
+                unsafe {
+                    drop(Box::from_raw(ptr));
+                }
             }
         }
     }
@@ -135,7 +147,9 @@ mod tests {
         let table = SegmentTable::<i32>::new();
         let slot = table.get_slot(0);
         assert_eq!(slot.state(), slot_mod::EMPTY);
-        unsafe { slot.write(42); }
+        unsafe {
+            slot.write(42);
+        }
         assert_eq!(slot.state(), slot_mod::AVAILABLE);
         assert!(slot.try_steal());
         assert_eq!(slot.state(), slot_mod::STOLEN);
@@ -148,7 +162,9 @@ mod tests {
         // Write to positions across multiple segments
         for i in 0..200u64 {
             let slot = table.get_slot(i);
-            unsafe { slot.write(i as i32); }
+            unsafe {
+                slot.write(i as i32);
+            }
         }
         // Read them back
         for i in 0..200u64 {
@@ -179,20 +195,25 @@ mod tests {
             let table = Arc::new(SegmentTable::<i32>::new());
             let barrier = Arc::new(Barrier::new(4));
 
-            let handles: Vec<_> = (0..4).map(|_| {
-                let t = table.clone();
-                let b = barrier.clone();
-                std::thread::spawn(move || {
-                    b.wait();
-                    let slot = t.get_slot(0);
-                    slot as *const _ as usize
+            let handles: Vec<_> = (0..4)
+                .map(|_| {
+                    let t = table.clone();
+                    let b = barrier.clone();
+                    std::thread::spawn(move || {
+                        b.wait();
+                        let slot = t.get_slot(0);
+                        slot as *const _ as usize
+                    })
                 })
-            }).collect();
+                .collect();
 
             let addrs: Vec<usize> = handles.into_iter().map(|h| h.join().unwrap()).collect();
             // All threads got the same slot address
-            assert!(addrs.iter().all(|&a| a == addrs[0]),
-                "different slot addresses: {:?}", addrs);
+            assert!(
+                addrs.iter().all(|&a| a == addrs[0]),
+                "different slot addresses: {:?}",
+                addrs
+            );
         }
     }
 
@@ -202,18 +223,24 @@ mod tests {
         let table = Arc::new(SegmentTable::<i32>::new());
         let barrier = Arc::new(Barrier::new(4));
 
-        let handles: Vec<_> = (0..4).map(|t| {
-            let table = table.clone();
-            let b = barrier.clone();
-            std::thread::spawn(move || {
-                b.wait();
-                let pos = (t as u64) * (SEGMENT_SIZE as u64);
-                let slot = table.get_slot(pos);
-                unsafe { slot.write(t * 100); }
+        let handles: Vec<_> = (0..4)
+            .map(|t| {
+                let table = table.clone();
+                let b = barrier.clone();
+                std::thread::spawn(move || {
+                    b.wait();
+                    let pos = (t as u64) * (SEGMENT_SIZE as u64);
+                    let slot = table.get_slot(pos);
+                    unsafe {
+                        slot.write(t * 100);
+                    }
+                })
             })
-        }).collect();
+            .collect();
 
-        for h in handles { h.join().unwrap(); }
+        for h in handles {
+            h.join().unwrap();
+        }
 
         // Verify all 4 segments have correct values
         for t in 0..4 {

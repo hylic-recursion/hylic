@@ -33,11 +33,11 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::domain::{Domain, Shared, Local};
-use crate::graph::Treeish;
-use super::seed_node::{SeedNode, SeedNodeInner};
-use super::core::Lift;
 use super::capability::ShapeCapable;
+use super::core::Lift;
+use super::seed_node::{SeedNode, SeedNodeInner};
+use crate::domain::{Domain, Local, Shared};
+use crate::graph::Treeish;
 
 // ANCHOR: seed_lift_struct
 /// The finishing lift that closes a `SeedPipeline`'s grow axis.
@@ -52,11 +52,14 @@ use super::capability::ShapeCapable;
 /// domain discriminator.
 #[must_use]
 pub struct SeedLift<D, N, Seed, H>
-where D: ShapeCapable<N> + Domain<()>,
-      N: 'static, Seed: 'static, H: 'static,
+where
+    D: ShapeCapable<N> + Domain<()>,
+    N: 'static,
+    Seed: 'static,
+    H: 'static,
 {
-    pub(crate) grow:          <D as Domain<N>>::Grow<Seed, N>,
-    pub(crate) entry_seeds:   <D as Domain<()>>::Graph<Seed>,
+    pub(crate) grow: <D as Domain<N>>::Grow<Seed, N>,
+    pub(crate) entry_seeds: <D as Domain<()>>::Graph<Seed>,
     pub(crate) entry_heap_fn: <D as ShapeCapable<N>>::EntryHeap<H>,
     #[allow(clippy::type_complexity)]
     _m: PhantomData<fn() -> (D, N, Seed, H)>,
@@ -64,15 +67,18 @@ where D: ShapeCapable<N> + Domain<()>,
 // ANCHOR_END: seed_lift_struct
 
 impl<D, N, Seed, H> Clone for SeedLift<D, N, Seed, H>
-where D: ShapeCapable<N> + Domain<()>,
-      <D as Domain<N>>::Grow<Seed, N>: Clone,
-      <D as Domain<()>>::Graph<Seed>:  Clone,
-      N: 'static, Seed: 'static, H: 'static,
+where
+    D: ShapeCapable<N> + Domain<()>,
+    <D as Domain<N>>::Grow<Seed, N>: Clone,
+    <D as Domain<()>>::Graph<Seed>: Clone,
+    N: 'static,
+    Seed: 'static,
+    H: 'static,
 {
     fn clone(&self) -> Self {
         SeedLift {
-            grow:          self.grow.clone(),
-            entry_seeds:   self.entry_seeds.clone(),
+            grow: self.grow.clone(),
+            entry_seeds: self.entry_seeds.clone(),
             entry_heap_fn: self.entry_heap_fn.clone(),
             _m: PhantomData,
         }
@@ -82,20 +88,20 @@ where D: ShapeCapable<N> + Domain<()>,
 // ── Shared constructors ──────────────────────────────────────
 
 impl<N, Seed, H> SeedLift<Shared, N, Seed, H>
-where N: 'static, Seed: 'static, H: 'static,
+where
+    N: 'static,
+    Seed: 'static,
+    H: 'static,
 {
     /// Public constructor (Shared) for user-explicit composition
     /// (`then_lift(SeedLift::new(...))`).
-    pub fn new<F, HFn>(
-        grow:          F,
-        entry_seeds:   <Shared as Domain<()>>::Graph<Seed>,
-        entry_heap_fn: HFn,
-    ) -> Self
-    where F:   Fn(&Seed) -> N + Send + Sync + 'static,
-          HFn: Fn()        -> H + Send + Sync + 'static,
+    pub fn new<F, HFn>(grow: F, entry_seeds: <Shared as Domain<()>>::Graph<Seed>, entry_heap_fn: HFn) -> Self
+    where
+        F: Fn(&Seed) -> N + Send + Sync + 'static,
+        HFn: Fn() -> H + Send + Sync + 'static,
     {
         SeedLift {
-            grow:          Arc::new(grow),
+            grow: Arc::new(grow),
             entry_seeds,
             entry_heap_fn: Arc::new(entry_heap_fn),
             _m: PhantomData,
@@ -106,11 +112,12 @@ where N: 'static, Seed: 'static, H: 'static,
     /// re-wrapping. Used by `hylic-pipeline`'s seeded-run impl
     /// which already holds an `Arc`.
     pub fn from_arc_grow<HFn>(
-        grow:        Arc<dyn Fn(&Seed) -> N + Send + Sync>,
+        grow: Arc<dyn Fn(&Seed) -> N + Send + Sync>,
         entry_seeds: <Shared as Domain<()>>::Graph<Seed>,
         entry_heap_fn: HFn,
     ) -> Self
-    where HFn: Fn() -> H + Send + Sync + 'static,
+    where
+        HFn: Fn() -> H + Send + Sync + 'static,
     {
         SeedLift {
             grow,
@@ -124,20 +131,20 @@ where N: 'static, Seed: 'static, H: 'static,
 // ── Local constructors ───────────────────────────────────────
 
 impl<N, Seed, H> SeedLift<Local, N, Seed, H>
-where N: 'static, Seed: 'static, H: 'static,
+where
+    N: 'static,
+    Seed: 'static,
+    H: 'static,
 {
     /// Public constructor (Local) for user-explicit composition.
     /// Closures need not be `Send + Sync`.
-    pub fn new_local<F, HFn>(
-        grow:          F,
-        entry_seeds:   <Local as Domain<()>>::Graph<Seed>,
-        entry_heap_fn: HFn,
-    ) -> Self
-    where F:   Fn(&Seed) -> N + 'static,
-          HFn: Fn()        -> H + 'static,
+    pub fn new_local<F, HFn>(grow: F, entry_seeds: <Local as Domain<()>>::Graph<Seed>, entry_heap_fn: HFn) -> Self
+    where
+        F: Fn(&Seed) -> N + 'static,
+        HFn: Fn() -> H + 'static,
     {
         SeedLift {
-            grow:          Rc::new(grow),
+            grow: Rc::new(grow),
             entry_seeds,
             entry_heap_fn: Rc::new(entry_heap_fn),
             _m: PhantomData,
@@ -147,11 +154,12 @@ where N: 'static, Seed: 'static, H: 'static,
     /// Construct from a pre-built `Rc<Fn>` grow closure. Used by the
     /// Local-domain seeded-run impl.
     pub fn from_rc_grow<HFn>(
-        grow:        Rc<dyn Fn(&Seed) -> N>,
+        grow: Rc<dyn Fn(&Seed) -> N>,
         entry_seeds: <Local as Domain<()>>::Graph<Seed>,
         entry_heap_fn: HFn,
     ) -> Self
-    where HFn: Fn() -> H + 'static,
+    where
+        HFn: Fn() -> H + 'static,
     {
         SeedLift {
             grow,
@@ -165,46 +173,54 @@ where N: 'static, Seed: 'static, H: 'static,
 // ── Shared Lift impl ─────────────────────────────────────────
 
 impl<N, Seed, H, R> Lift<Shared, N, H, R> for SeedLift<Shared, N, Seed, H>
-where N: Clone + 'static, Seed: Clone + 'static,
-      H: Clone + 'static, R: Clone + 'static,
+where
+    N: Clone + 'static,
+    Seed: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
 {
-    type N2   = SeedNode<N>;
+    type N2 = SeedNode<N>;
     type MapH = H;
     type MapR = R;
 
     fn apply<T>(
         &self,
         treeish: <Shared as Domain<N>>::Graph<N>,
-        fold:    <Shared as Domain<N>>::Fold<H, R>,
+        fold: <Shared as Domain<N>>::Fold<H, R>,
         cont: impl FnOnce(
             <Shared as Domain<SeedNode<N>>>::Graph<SeedNode<N>>,
             <Shared as Domain<SeedNode<N>>>::Fold<H, R>,
         ) -> T,
     ) -> T {
-        use crate::graph::{self};
         use crate::domain::shared::fold::{self as sfold, Fold};
+        use crate::graph::{self};
 
         // ── lifted treeish ─────────────────────────────────
-        let sl_grow     = self.grow.clone();
+        let sl_grow = self.grow.clone();
         let entry_seeds = self.entry_seeds.clone();
-        let base        = treeish;
+        let base = treeish;
         let lifted_treeish: Treeish<SeedNode<N>> = graph::treeish_visit(
             move |n: &SeedNode<N>, cb: &mut dyn FnMut(&SeedNode<N>)| match &n.inner {
                 SeedNodeInner::Node(node) => {
-                    base.visit(node, &mut |c: &N| cb(&SeedNode::node(c.clone())));
+                    base.visit(node, &mut |c: &N| {
+                        cb(&SeedNode::node(c.clone()))
+                    });
                 }
-                SeedNodeInner::EntryRoot => entry_seeds.visit(&(),
-                    &mut |s: &Seed| cb(&SeedNode::node(sl_grow(s)))),
+                SeedNodeInner::EntryRoot => entry_seeds.visit(&(), &mut |s: &Seed| {
+                    cb(&SeedNode::node(sl_grow(s)))
+                }),
             },
         );
 
         // ── lifted fold ────────────────────────────────────
         let heap_fn = self.entry_heap_fn.clone();
-        let f1 = fold.clone(); let f2 = fold.clone(); let f3 = fold;
+        let f1 = fold.clone();
+        let f2 = fold.clone();
+        let f3 = fold;
         let lifted_fold: Fold<SeedNode<N>, H, R> = sfold::fold(
             move |n: &SeedNode<N>| match &n.inner {
                 SeedNodeInner::Node(node) => f1.init(node),
-                SeedNodeInner::EntryRoot  => heap_fn(),
+                SeedNodeInner::EntryRoot => heap_fn(),
             },
             move |heap: &mut H, result: &R| f2.accumulate(heap, result),
             move |heap: &H| f3.finalize(heap),
@@ -217,17 +233,20 @@ where N: Clone + 'static, Seed: Clone + 'static,
 // ── Local Lift impl ──────────────────────────────────────────
 
 impl<N, Seed, H, R> Lift<Local, N, H, R> for SeedLift<Local, N, Seed, H>
-where N: Clone + 'static, Seed: Clone + 'static,
-      H: Clone + 'static, R: Clone + 'static,
+where
+    N: Clone + 'static,
+    Seed: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
 {
-    type N2   = SeedNode<N>;
+    type N2 = SeedNode<N>;
     type MapH = H;
     type MapR = R;
 
     fn apply<T>(
         &self,
         treeish: <Local as Domain<N>>::Graph<N>,
-        fold:    <Local as Domain<N>>::Fold<H, R>,
+        fold: <Local as Domain<N>>::Fold<H, R>,
         cont: impl FnOnce(
             <Local as Domain<SeedNode<N>>>::Graph<SeedNode<N>>,
             <Local as Domain<SeedNode<N>>>::Fold<H, R>,
@@ -236,27 +255,31 @@ where N: Clone + 'static, Seed: Clone + 'static,
         use crate::domain::local::{self, edgy as local_edgy};
 
         // ── lifted treeish ─────────────────────────────────
-        let sl_grow     = self.grow.clone();
+        let sl_grow = self.grow.clone();
         let entry_seeds = self.entry_seeds.clone();
-        let base        = treeish;
-        let lifted_treeish: local_edgy::Treeish<SeedNode<N>> =
-            local_edgy::treeish_visit(
-                move |n: &SeedNode<N>, cb: &mut dyn FnMut(&SeedNode<N>)| match &n.inner {
-                    SeedNodeInner::Node(node) => {
-                        base.visit(node, &mut |c: &N| cb(&SeedNode::node(c.clone())));
-                    }
-                    SeedNodeInner::EntryRoot => entry_seeds.visit(&(),
-                        &mut |s: &Seed| cb(&SeedNode::node(sl_grow(s)))),
-                },
-            );
+        let base = treeish;
+        let lifted_treeish: local_edgy::Treeish<SeedNode<N>> = local_edgy::treeish_visit(
+            move |n: &SeedNode<N>, cb: &mut dyn FnMut(&SeedNode<N>)| match &n.inner {
+                SeedNodeInner::Node(node) => {
+                    base.visit(node, &mut |c: &N| {
+                        cb(&SeedNode::node(c.clone()))
+                    });
+                }
+                SeedNodeInner::EntryRoot => entry_seeds.visit(&(), &mut |s: &Seed| {
+                    cb(&SeedNode::node(sl_grow(s)))
+                }),
+            },
+        );
 
         // ── lifted fold ────────────────────────────────────
         let heap_fn = self.entry_heap_fn.clone();
-        let f1 = fold.clone(); let f2 = fold.clone(); let f3 = fold;
+        let f1 = fold.clone();
+        let f2 = fold.clone();
+        let f3 = fold;
         let lifted_fold: local::Fold<SeedNode<N>, H, R> = local::fold(
             move |n: &SeedNode<N>| match &n.inner {
                 SeedNodeInner::Node(node) => f1.init(node),
-                SeedNodeInner::EntryRoot  => heap_fn(),
+                SeedNodeInner::EntryRoot => heap_fn(),
             },
             move |heap: &mut H, result: &R| f2.accumulate(heap, result),
             move |heap: &H| f3.finalize(heap),

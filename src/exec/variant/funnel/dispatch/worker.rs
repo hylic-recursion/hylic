@@ -1,14 +1,14 @@
 //! Worker infrastructure: per-worker context, worker loop, job bridge.
 
-use std::cell::Cell;
-use std::sync::atomic::Ordering;
-use crate::ops::{FoldOps, TreeOps};
 use super::super::cps::cont::FunnelTask;
-use super::view::FoldView;
 use super::super::cps::walk::{WalkCtx, execute_task};
 use super::super::policy::FunnelPolicy;
-use super::super::policy::queue::{WorkStealing, TaskOps};
+use super::super::policy::queue::{TaskOps, WorkStealing};
 use super::super::policy::wake::WakeStrategy;
+use super::view::FoldView;
+use crate::ops::{FoldOps, TreeOps};
+use std::cell::Cell;
+use std::sync::atomic::Ordering;
 
 // ── WorkerCtx (per-worker: shared ctx + queue handle + wake state) ──
 
@@ -22,10 +22,19 @@ pub(crate) struct WorkerCtx<'a, N: Send + 'static, H: 'static, R: Send + 'static
 // Cell is !Sync but WorkerCtx is per-thread — never shared.
 unsafe impl<N: Send, H, R: Send, F, G, P: FunnelPolicy> Sync for WorkerCtx<'_, N, H, R, F, G, P> {}
 
-impl<'a, N: Clone + Send + 'static, H: 'static, R: Send + 'static, F: FoldOps<N, H, R> + 'static, G: TreeOps<N> + 'static, P: FunnelPolicy>
-    WorkerCtx<'a, N, H, R, F, G, P>
+impl<
+    'a,
+    N: Clone + Send + 'static,
+    H: 'static,
+    R: Send + 'static,
+    F: FoldOps<N, H, R> + 'static,
+    G: TreeOps<N> + 'static,
+    P: FunnelPolicy,
+> WorkerCtx<'a, N, H, R, F, G, P>
 {
-    pub(crate) fn view(&self) -> &FoldView<'a> { self.ctx.view_ref() }
+    pub(crate) fn view(&self) -> &FoldView<'a> {
+        self.ctx.view_ref()
+    }
 
     // ANCHOR: push_task
     pub(crate) fn push_task(&self, task: FunnelTask<N, H, R>) {
@@ -98,8 +107,14 @@ fn worker_loop<N, H, R, F, G, P: FunnelPolicy>(
     R: Send + 'static,
 {
     let handle = P::Queue::handle(store, my_idx);
-    let wake_state = Cell::new(P::Wake::init_state(&<P::Wake as WakeStrategy>::Spec::default()));
-    let wctx = WorkerCtx::<N, H, R, F, G, P> { ctx, handle, wake_state };
+    let wake_state = Cell::new(P::Wake::init_state(
+        &<P::Wake as WakeStrategy>::Spec::default(),
+    ));
+    let wctx = WorkerCtx::<N, H, R, F, G, P> {
+        ctx,
+        handle,
+        wake_state,
+    };
     loop {
         if let Some(task) = wctx.handle.try_acquire() {
             execute_task(&wctx, task);
@@ -107,7 +122,9 @@ fn worker_loop<N, H, R, F, G, P: FunnelPolicy>(
         }
         let event = view.event();
         let token = event.prepare();
-        if view.fold_done.load(Ordering::Acquire) { return; }
+        if view.fold_done.load(Ordering::Acquire) {
+            return;
+        }
         if let Some(task) = wctx.handle.try_acquire() {
             execute_task(&wctx, task);
             continue;

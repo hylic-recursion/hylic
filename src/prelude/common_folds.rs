@@ -1,11 +1,11 @@
 //! Common fold patterns — ready-made folds for frequent use cases.
 
-use crate::domain::shared::fold::{Fold, fold};
-use crate::graph::Treeish;
-use crate::exec;
 use crate::domain;
-use crate::prelude::vec_fold::{vec_fold, VecHeap};
+use crate::domain::shared::fold::{Fold, fold};
+use crate::exec;
+use crate::graph::Treeish;
 use crate::prelude::utils::push_indent;
+use crate::prelude::vec_fold::{VecHeap, vec_fold};
 
 /// Count all nodes in a tree.
 pub fn count_fold<N: 'static>() -> Fold<N, usize, usize> {
@@ -34,9 +34,15 @@ pub fn pretty_print<N: Clone + 'static>(
 ) -> String {
     let format = move |heap: &VecHeap<N, String>| {
         let label = format_node(&heap.node);
-        if heap.childresults.is_empty() { return label; }
+        if heap.childresults.is_empty() {
+            return label;
+        }
         let children = heap.childresults.join(",\n");
-        format!("{}[\n{}\n]", label, push_indent(&children, "  "))
+        format!(
+            "{}[\n{}\n]",
+            label,
+            push_indent(&children, "  ")
+        )
     };
     let fold = vec_fold(format);
     exec.run(&fold, graph, root)

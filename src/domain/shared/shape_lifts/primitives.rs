@@ -15,8 +15,8 @@
 
 use std::sync::Arc;
 
-use crate::domain::shared::fold::{Fold, InitFn, AccFn, FinFn};
 use crate::domain::Shared;
+use crate::domain::shared::fold::{AccFn, FinFn, Fold, InitFn};
 use crate::graph::Edgy;
 use crate::ops::lift::capability::ShapeCapable;
 use crate::ops::lift::shape::ShapeLift;
@@ -24,20 +24,29 @@ use crate::ops::lift::shape::ShapeLift;
 // ── Identity phase mappers (internal, used by fold_sugars) ────
 
 impl Shared {
-    pub(crate) fn identity_init_mapper<N, H>()
-        -> impl Fn(InitFn<N, H>) -> InitFn<N, H> + Send + Sync + Clone + 'static
-    where N: 'static, H: 'static,
-    { |init| init }
+    pub(crate) fn identity_init_mapper<N, H>() -> impl Fn(InitFn<N, H>) -> InitFn<N, H> + Send + Sync + Clone + 'static
+    where
+        N: 'static,
+        H: 'static,
+    {
+        |init| init
+    }
 
-    pub(crate) fn identity_acc_mapper<H, R>()
-        -> impl Fn(AccFn<H, R>) -> AccFn<H, R> + Send + Sync + Clone + 'static
-    where H: 'static, R: 'static,
-    { |acc| acc }
+    pub(crate) fn identity_acc_mapper<H, R>() -> impl Fn(AccFn<H, R>) -> AccFn<H, R> + Send + Sync + Clone + 'static
+    where
+        H: 'static,
+        R: 'static,
+    {
+        |acc| acc
+    }
 
-    pub(crate) fn identity_fin_mapper<H, R>()
-        -> impl Fn(FinFn<H, R>) -> FinFn<H, R> + Send + Sync + Clone + 'static
-    where H: 'static, R: 'static,
-    { |fin| fin }
+    pub(crate) fn identity_fin_mapper<H, R>() -> impl Fn(FinFn<H, R>) -> FinFn<H, R> + Send + Sync + Clone + 'static
+    where
+        H: 'static,
+        R: 'static,
+    {
+        |fin| fin
+    }
 }
 
 // ── phases_lift — fold-phase rewrite primitive ────────────────
@@ -45,20 +54,25 @@ impl Shared {
 impl Shared {
     // ANCHOR: phases_lift
     pub fn phases_lift<N, H, R, NewH, NewR, MI, MA, MF>(
-        mi: MI, ma: MA, mf: MF,
+        mi: MI,
+        ma: MA,
+        mf: MF,
     ) -> ShapeLift<Shared, N, H, R, N, NewH, NewR>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
-        NewH: Clone + 'static, NewR: Clone + 'static,
-        MI: Fn(InitFn<N, H>) -> InitFn<N, NewH>  + Send + Sync + 'static,
-        MA: Fn(AccFn<H, R>)  -> AccFn<NewH, NewR> + Send + Sync + 'static,
-        MF: Fn(FinFn<H, R>)  -> FinFn<NewH, NewR> + Send + Sync + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
+        NewH: Clone + 'static,
+        NewR: Clone + 'static,
+        MI: Fn(InitFn<N, H>) -> InitFn<N, NewH> + Send + Sync + 'static,
+        MA: Fn(AccFn<H, R>) -> AccFn<NewH, NewR> + Send + Sync + 'static,
+        MF: Fn(FinFn<H, R>) -> FinFn<NewH, NewR> + Send + Sync + 'static,
     {
         let mi = Arc::new(mi);
         let ma = Arc::new(ma);
         let mf = Arc::new(mf);
-        let fold_xform: <Shared as ShapeCapable<N>>::FoldXform<H, R, N, NewH, NewR> =
-            Arc::new(move |f: Fold<N, H, R>| -> Fold<N, NewH, NewR> {
+        let fold_xform: <Shared as ShapeCapable<N>>::FoldXform<H, R, N, NewH, NewR> = Arc::new(
+            move |f: Fold<N, H, R>| -> Fold<N, NewH, NewR> {
                 let mi = mi.clone();
                 let ma = ma.clone();
                 let mf = mf.clone();
@@ -69,10 +83,11 @@ impl Shared {
                 <Fold<N, H, R> as FoldTransformsByRef<N, H, R>>::map_phases::<N, NewH, NewR, _, _, _>(
                     &f,
                     move |init| (mi)(init),
-                    move |acc|  (ma)(acc),
-                    move |fin|  (mf)(fin),
+                    move |acc| (ma)(acc),
+                    move |fin| (mf)(fin),
                 )
-            });
+            },
+        );
         ShapeLift::new(
             <Shared as ShapeCapable<N>>::identity_treeish_xform(),
             fold_xform,
@@ -85,11 +100,11 @@ impl Shared {
 
 impl Shared {
     // ANCHOR: treeish_lift
-    pub fn treeish_lift<N, H, R, MT>(
-        mt: MT,
-    ) -> ShapeLift<Shared, N, H, R, N, H, R>
+    pub fn treeish_lift<N, H, R, MT>(mt: MT) -> ShapeLift<Shared, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         MT: Fn(Edgy<N, N>) -> Edgy<N, N> + Send + Sync + 'static,
     {
         let mt = Arc::new(mt);
@@ -116,18 +131,17 @@ impl Shared {
     /// at Stage 1 via `reshape` if the seed dispatch must survive;
     /// at Stage 2 the grow axis is not threaded through `Lift::apply`,
     /// so `.then_lift(n_lift(...)).run_from_slice(...)` will not type.
-    pub fn n_lift<N, H, R, N2, BT, FC>(
-        build_treeish: BT,
-        fold_contra:   FC,
-    ) -> ShapeLift<Shared, N, H, R, N2, H, R>
+    pub fn n_lift<N, H, R, N2, BT, FC>(build_treeish: BT, fold_contra: FC) -> ShapeLift<Shared, N, H, R, N2, H, R>
     where
-        N:  Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         N2: Clone + 'static,
         BT: Fn(&Edgy<N, N>) -> Edgy<N2, N2> + Send + Sync + 'static,
         FC: Fn(&N2) -> N + Send + Sync + 'static,
     {
         let treeish_xform: <Shared as ShapeCapable<N>>::TreeishXform<N2> = Arc::new(build_treeish);
-        let fold_xform:    <Shared as ShapeCapable<N>>::FoldXform<H, R, N2, H, R> = {
+        let fold_xform: <Shared as ShapeCapable<N>>::FoldXform<H, R, N2, H, R> = {
             let fc = Arc::new(fold_contra);
             Arc::new(move |f: Fold<N, H, R>| {
                 let fc = fc.clone();
@@ -138,4 +152,3 @@ impl Shared {
     }
     // ANCHOR_END: n_lift
 }
-

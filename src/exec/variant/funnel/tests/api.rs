@@ -4,8 +4,8 @@
 //! one-shot, session scope, explicit attach, axis transformation,
 //! named presets, arena tuning.
 
-use crate::domain::shared as dom;
 use super::*;
+use crate::domain::shared as dom;
 
 // ── One-shot execution ──────────────────────────────
 
@@ -74,13 +74,41 @@ fn all_presets_correct() {
     let expected = dom::FUSED.run(&fold, &graph, &tree);
     let nt = n_threads();
 
-    assert_eq!(dom::exec(Spec::default(nt)).run(&fold, &graph, &tree), expected, "Default");
-    assert_eq!(dom::exec(Spec::for_graph_heavy(nt)).run(&fold, &graph, &tree), expected, "GraphHeavy");
-    assert_eq!(dom::exec(Spec::for_wide_light(nt)).run(&fold, &graph, &tree), expected, "WideLight");
-    assert_eq!(dom::exec(Spec::for_low_overhead(nt)).run(&fold, &graph, &tree), expected, "LowOverhead");
-    assert_eq!(dom::exec(Spec::for_high_throughput(nt)).run(&fold, &graph, &tree), expected, "HighThroughput");
-    assert_eq!(dom::exec(Spec::for_streaming_wide(nt)).run(&fold, &graph, &tree), expected, "StreamingWide");
-    assert_eq!(dom::exec(Spec::for_deep_narrow(nt)).run(&fold, &graph, &tree), expected, "DeepNarrow");
+    assert_eq!(
+        dom::exec(Spec::default(nt)).run(&fold, &graph, &tree),
+        expected,
+        "Default"
+    );
+    assert_eq!(
+        dom::exec(Spec::for_graph_heavy(nt)).run(&fold, &graph, &tree),
+        expected,
+        "GraphHeavy"
+    );
+    assert_eq!(
+        dom::exec(Spec::for_wide_light(nt)).run(&fold, &graph, &tree),
+        expected,
+        "WideLight"
+    );
+    assert_eq!(
+        dom::exec(Spec::for_low_overhead(nt)).run(&fold, &graph, &tree),
+        expected,
+        "LowOverhead"
+    );
+    assert_eq!(
+        dom::exec(Spec::for_high_throughput(nt)).run(&fold, &graph, &tree),
+        expected,
+        "HighThroughput"
+    );
+    assert_eq!(
+        dom::exec(Spec::for_streaming_wide(nt)).run(&fold, &graph, &tree),
+        expected,
+        "StreamingWide"
+    );
+    assert_eq!(
+        dom::exec(Spec::for_deep_narrow(nt)).run(&fold, &graph, &tree),
+        expected,
+        "DeepNarrow"
+    );
 }
 
 #[test]
@@ -93,11 +121,16 @@ fn perworker_arrival_preset() {
 
     let spec = Spec::<policy::PerWorkerArrival>::new(
         nt,
-        super::super::queue::per_worker::PerWorkerSpec { deque_capacity: 4096 },
+        super::super::queue::per_worker::PerWorkerSpec {
+            deque_capacity: 4096,
+        },
         super::super::accumulate::on_arrival::OnArrivalSpec,
         super::super::wake::every_push::EveryPushSpec,
     );
-    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected);
+    assert_eq!(
+        dom::exec(spec).run(&fold, &graph, &tree),
+        expected
+    );
 }
 
 #[test]
@@ -114,7 +147,10 @@ fn shared_default_preset() {
         super::super::accumulate::on_finalize::OnFinalizeSpec,
         super::super::wake::every_push::EveryPushSpec,
     );
-    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected);
+    assert_eq!(
+        dom::exec(spec).run(&fold, &graph, &tree),
+        expected
+    );
 }
 
 // ── Axis transformation chains ──────────────────────
@@ -128,19 +164,30 @@ fn transform_single_axis() {
     let nt = n_threads();
 
     // Change queue only
-    let spec = Spec::default(nt)
-        .with_queue::<super::super::queue::Shared>(super::super::queue::shared::SharedSpec);
-    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected, "with_queue");
+    let spec = Spec::default(nt).with_queue::<super::super::queue::Shared>(super::super::queue::shared::SharedSpec);
+    assert_eq!(
+        dom::exec(spec).run(&fold, &graph, &tree),
+        expected,
+        "with_queue"
+    );
 
     // Change accumulate only
     let spec = Spec::default(nt)
         .with_accumulate::<super::super::accumulate::OnArrival>(super::super::accumulate::on_arrival::OnArrivalSpec);
-    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected, "with_accumulate");
+    assert_eq!(
+        dom::exec(spec).run(&fold, &graph, &tree),
+        expected,
+        "with_accumulate"
+    );
 
     // Change wake only
     let spec = Spec::default(nt)
         .with_wake::<super::super::wake::OncePerBatch>(super::super::wake::once_per_batch::OncePerBatchSpec);
-    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected, "with_wake");
+    assert_eq!(
+        dom::exec(spec).run(&fold, &graph, &tree),
+        expected,
+        "with_wake"
+    );
 }
 
 #[test]
@@ -154,7 +201,10 @@ fn transform_all_axes() {
         .with_queue::<super::super::queue::Shared>(super::super::queue::shared::SharedSpec)
         .with_accumulate::<super::super::accumulate::OnArrival>(super::super::accumulate::on_arrival::OnArrivalSpec)
         .with_wake::<super::super::wake::OncePerBatch>(super::super::wake::once_per_batch::OncePerBatchSpec);
-    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected);
+    assert_eq!(
+        dom::exec(spec).run(&fold, &graph, &tree),
+        expected
+    );
 }
 
 // ── Preset == default + transforms ──────────────────
@@ -175,8 +225,11 @@ fn preset_equals_transformation() {
     let from_chain = dom::exec(
         Spec::default(nt)
             .with_queue::<super::super::queue::Shared>(super::super::queue::shared::SharedSpec)
-            .with_accumulate::<super::super::accumulate::OnArrival>(super::super::accumulate::on_arrival::OnArrivalSpec)
-    ).run(&fold, &graph, &tree);
+            .with_accumulate::<super::super::accumulate::OnArrival>(
+                super::super::accumulate::on_arrival::OnArrivalSpec,
+            ),
+    )
+    .run(&fold, &graph, &tree);
 
     assert_eq!(from_preset, expected);
     assert_eq!(from_chain, expected);
@@ -194,10 +247,16 @@ fn growable_arena_small_and_large() {
     // Small tree: few arena allocations
     let small = big_tree(20, 3);
     let expected = dom::FUSED.run(&fold, &graph, &small);
-    assert_eq!(dom::exec(spec).run(&fold, &graph, &small), expected);
+    assert_eq!(
+        dom::exec(spec).run(&fold, &graph, &small),
+        expected
+    );
 
     // Large tree: many arena allocations across multiple segments
     let large = big_tree(500, 8);
     let expected = dom::FUSED.run(&fold, &graph, &large);
-    assert_eq!(dom::exec(spec).run(&fold, &graph, &large), expected);
+    assert_eq!(
+        dom::exec(spec).run(&fold, &graph, &large),
+        expected
+    );
 }

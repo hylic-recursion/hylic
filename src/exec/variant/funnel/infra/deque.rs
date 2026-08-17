@@ -14,8 +14,8 @@
 //! ManuallyDrop wrapper ensures the speculative copy is NOT dropped — the
 //! winning thread takes ownership and drops it.
 
-use std::mem::{ManuallyDrop, MaybeUninit};
 use std::cell::UnsafeCell;
+use std::mem::{ManuallyDrop, MaybeUninit};
 use std::sync::atomic::{AtomicIsize, Ordering, fence};
 
 /// A slot in the deque buffer. ManuallyDrop prevents the speculative-read
@@ -24,7 +24,9 @@ use std::sync::atomic::{AtomicIsize, Ordering, fence};
 struct Slot<T>(UnsafeCell<MaybeUninit<ManuallyDrop<T>>>);
 
 impl<T> Slot<T> {
-    fn new() -> Self { Slot(UnsafeCell::new(MaybeUninit::uninit())) }
+    fn new() -> Self {
+        Slot(UnsafeCell::new(MaybeUninit::uninit()))
+    }
 
     /// # Safety
     /// Caller must ensure no other thread reads this slot during the write.
@@ -32,7 +34,9 @@ impl<T> Slot<T> {
     /// stealer reads beyond bottom.
     unsafe fn write(&self, value: T) {
         // SAFETY: forwarded from fn contract.
-        unsafe { (*self.0.get()).write(ManuallyDrop::new(value)); }
+        unsafe {
+            (*self.0.get()).write(ManuallyDrop::new(value));
+        }
     }
 
     /// # Safety
@@ -81,7 +85,9 @@ impl<T> WorkerDeque<T> {
         // SAFETY: we are the sole owner (push is single-threaded); the
         // slot at position `b` is not yet visible to stealers because
         // `bottom` has not been incremented.
-        unsafe { self.buffer[(b & self.mask) as usize].write(item); }
+        unsafe {
+            self.buffer[(b & self.mask) as usize].write(item);
+        }
         fence(Ordering::Release);
         self.bottom.0.store(b + 1, Ordering::Relaxed);
         Ok(())
@@ -102,7 +108,17 @@ impl<T> WorkerDeque<T> {
             // ManuallyDrop wrapper makes the speculative read safe.
             let item = unsafe { self.buffer[(b & self.mask) as usize].read_speculative() };
             if t == b {
-                if self.top.0.compare_exchange(t, t + 1, Ordering::SeqCst, Ordering::Relaxed).is_err() {
+                if self
+                    .top
+                    .0
+                    .compare_exchange(
+                        t,
+                        t + 1,
+                        Ordering::SeqCst,
+                        Ordering::Relaxed,
+                    )
+                    .is_err()
+                {
                     self.bottom.0.store(t + 1, Ordering::Relaxed);
                     return None;
                 }
@@ -130,12 +146,21 @@ impl<T> WorkerDeque<T> {
             // bottom reached `t + 1`. The read is speculative — the
             // ManuallyDrop wrapper makes a losing CAS harmless.
             let item = unsafe { self.buffer[(t & self.mask) as usize].read_speculative() };
-            if self.top.0.compare_exchange_weak(t, t + 1, Ordering::SeqCst, Ordering::Relaxed).is_ok() {
+            if self
+                .top
+                .0
+                .compare_exchange_weak(
+                    t,
+                    t + 1,
+                    Ordering::SeqCst,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
+            {
                 return Some(ManuallyDrop::into_inner(item));
             }
         }
     }
-
 }
 
 impl<T> Drop for WorkerDeque<T> {
@@ -147,8 +172,8 @@ impl<T> Drop for WorkerDeque<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Barrier};
     use std::sync::atomic::AtomicUsize;
+    use std::sync::{Arc, Barrier};
 
     #[test]
     fn push_pop_lifo() {
@@ -165,7 +190,9 @@ mod tests {
     #[test]
     fn steal_fifo() {
         let d = WorkerDeque::new(8);
-        d.push(1).unwrap(); d.push(2).unwrap(); d.push(3).unwrap();
+        d.push(1).unwrap();
+        d.push(2).unwrap();
+        d.push(3).unwrap();
         assert_eq!(d.steal(), Some(1));
         assert_eq!(d.steal(), Some(2));
         assert_eq!(d.steal(), Some(3));
@@ -256,8 +283,9 @@ mod tests {
 
         let mut pushed = 0;
         while stolen.load(Ordering::Relaxed) < n {
-            if pushed < n * 2
-                && d.push(pushed).is_ok() { pushed += 1; }
+            if pushed < n * 2 && d.push(pushed).is_ok() {
+                pushed += 1;
+            }
             if d.pop().is_some() {
                 stolen.fetch_add(1, Ordering::Relaxed);
             }

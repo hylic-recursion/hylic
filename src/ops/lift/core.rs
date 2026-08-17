@@ -29,11 +29,14 @@ use crate::domain::Domain;
 ///
 /// See [Lifts](https://hylic.balcony.codes/concepts/lifts.html).
 pub trait Lift<D, N, H, R>
-where D: Domain<N> + Domain<Self::N2>,
-      N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+where
+    D: Domain<N> + Domain<Self::N2>,
+    N: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
 {
     /// Output node type after the lift has been applied.
-    type N2:   Clone + 'static;
+    type N2: Clone + 'static;
     /// Output heap type after the lift has been applied.
     type MapH: Clone + 'static;
     /// Output result type after the lift has been applied.
@@ -44,7 +47,7 @@ where D: Domain<N> + Domain<Self::N2>,
     fn apply<T>(
         &self,
         treeish: <D as Domain<N>>::Graph<N>,
-        fold:    <D as Domain<N>>::Fold<H, R>,
+        fold: <D as Domain<N>>::Fold<H, R>,
         cont: impl FnOnce(
             <D as Domain<Self::N2>>::Graph<Self::N2>,
             <D as Domain<Self::N2>>::Fold<Self::MapH, Self::MapR>,

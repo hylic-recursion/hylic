@@ -10,17 +10,17 @@
 #![warn(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
-/// Core operation traits: `FoldOps`, `TreeOps`, and the `Lift`
-/// family.
-pub mod ops;
 /// Domain markers and their storage-specific types (Shared, Local,
 /// Owned).
 pub mod domain;
-/// Graph / Treeish types and callback-based visit plumbing.
-pub mod graph;
 /// Executors and lifecycle types (`Executor`, `ExecutorSpec`,
 /// `Exec<D, S>`, plus variants `Fused` and `Funnel`).
 pub mod exec;
+/// Graph / Treeish types and callback-based visit plumbing.
+pub mod graph;
+/// Core operation traits: `FoldOps`, `TreeOps`, and the `Lift`
+/// family.
+pub mod ops;
 
 /// Common re-exports intended for `use hylic::prelude::*;`.
 pub mod prelude;

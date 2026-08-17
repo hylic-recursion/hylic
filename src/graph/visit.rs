@@ -15,7 +15,10 @@ pub struct Visit<T, F: FnMut(&mut dyn FnMut(&T))> {
 
 impl<T, F: FnMut(&mut dyn FnMut(&T))> Visit<T, F> {
     pub fn new(run: F) -> Self {
-        Visit { run, _phantom: PhantomData }
+        Visit {
+            run,
+            _phantom: PhantomData,
+        }
     }
 
     pub fn for_each(mut self, cb: &mut dyn FnMut(&T)) {
@@ -34,13 +37,16 @@ impl<T, F: FnMut(&mut dyn FnMut(&T))> Visit<T, F> {
     pub fn filter(mut self, pred: impl Fn(&T) -> bool) -> Visit<T, impl FnMut(&mut dyn FnMut(&T))> {
         Visit::new(move |cb: &mut dyn FnMut(&T)| {
             (self.run)(&mut |t: &T| {
-                if pred(t) { cb(t); }
+                if pred(t) {
+                    cb(t);
+                }
             });
         })
     }
 
     pub fn flat_visit<U, G: FnMut(&mut dyn FnMut(&U))>(
-        mut self, f: impl Fn(&T) -> Visit<U, G>,
+        mut self,
+        f: impl Fn(&T) -> Visit<U, G>,
     ) -> Visit<U, impl FnMut(&mut dyn FnMut(&U))> {
         Visit::new(move |cb: &mut dyn FnMut(&U)| {
             (self.run)(&mut |t: &T| {
@@ -49,7 +55,10 @@ impl<T, F: FnMut(&mut dyn FnMut(&T))> Visit<T, F> {
         })
     }
 
-    pub fn collect_vec(self) -> Vec<T> where T: Clone {
+    pub fn collect_vec(self) -> Vec<T>
+    where
+        T: Clone,
+    {
         let mut v = Vec::new();
         self.for_each(&mut |t| v.push(t.clone()));
         v
@@ -71,7 +80,9 @@ impl<T, F: FnMut(&mut dyn FnMut(&T))> Visit<T, F> {
 /// Convenience: create a Visit from a slice.
 pub fn visit_slice<'a, T>(items: &'a [T]) -> Visit<T, impl FnMut(&mut dyn FnMut(&T)) + 'a> {
     Visit::new(move |cb: &mut dyn FnMut(&T)| {
-        for item in items { cb(item); }
+        for item in items {
+            cb(item);
+        }
     })
 }
 
@@ -114,7 +125,10 @@ mod tests {
     #[test]
     fn visit_fold() {
         let data = vec![1, 2, 3, 4];
-        assert_eq!(visit_slice(&data).fold(0, |acc, x| acc + x), 10);
+        assert_eq!(
+            visit_slice(&data).fold(0, |acc, x| acc + x),
+            10
+        );
     }
 
     #[test]

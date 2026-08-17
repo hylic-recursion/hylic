@@ -6,9 +6,9 @@
 
 #![allow(missing_docs)] // module-level: public items are per-domain/per-policy mirrors of documented primitives
 
-use crate::exec::funnel::infra::steal_queue::StealQueue;
+use super::{TaskOps, WorkStealing};
 use crate::exec::funnel::cps::cont::FunnelTask;
-use super::{WorkStealing, TaskOps};
+use crate::exec::funnel::infra::steal_queue::StealQueue;
 
 pub struct Shared;
 
@@ -39,28 +39,30 @@ impl WorkStealing for Shared {
     type Handle<'a, N: Send + 'static, H: 'static, R: Send + 'static> = SharedHandle<'a, N, H, R>;
 
     fn create_store<N: Send + 'static, H: 'static, R: Send + 'static>(
-        _spec: &Self::Spec, _n_workers: usize,
+        _spec: &Self::Spec,
+        _n_workers: usize,
     ) -> Self::Store<N, H, R> {
-        SharedStore { queue: StealQueue::new() }
+        SharedStore {
+            queue: StealQueue::new(),
+        }
     }
 
-    fn reset_store<N: Send + 'static, H: 'static, R: Send + 'static>(
-        store: &mut Self::Store<N, H, R>,
-    ) {
+    fn reset_store<N: Send + 'static, H: 'static, R: Send + 'static>(store: &mut Self::Store<N, H, R>) {
         // StealQueue is monotonic — can't reset indices. Create a new one.
         store.queue = StealQueue::new();
     }
 
     fn handle<'a, N: Send + 'static, H: 'static, R: Send + 'static>(
-        store: &'a Self::Store<N, H, R>, _worker_idx: usize,
+        store: &'a Self::Store<N, H, R>,
+        _worker_idx: usize,
     ) -> Self::Handle<'a, N, H, R> {
-        SharedHandle { queue: &store.queue }
+        SharedHandle {
+            queue: &store.queue,
+        }
     }
 }
 
-impl<N: Send + 'static, H: 'static, R: Send + 'static> TaskOps<N, H, R>
-    for SharedHandle<'_, N, H, R>
-{
+impl<N: Send + 'static, H: 'static, R: Send + 'static> TaskOps<N, H, R> for SharedHandle<'_, N, H, R> {
     fn push(&self, task: FunnelTask<N, H, R>) -> Option<FunnelTask<N, H, R>> {
         self.queue.push(task);
         None // StealQueue grows via segments, never full.

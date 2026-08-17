@@ -26,12 +26,12 @@
 /// [`funnel::Spec`] (parallel).
 pub mod variant;
 
-pub use variant::fused;
 pub use variant::funnel;
+pub use variant::fused;
 
-use std::marker::PhantomData;
 use crate::domain::Domain;
 use crate::ops::TreeOps;
+use std::marker::PhantomData;
 
 // ── Core trait: computation ─────────────────────────
 
@@ -57,9 +57,13 @@ pub trait Executor<N: 'static, R: 'static, D: Domain<N>, G: TreeOps<N> + 'static
 pub trait ExecutorSpec: Copy {
     /// Borrowed resource attached to a session (for example, a
     /// thread-pool reference).
-    type Resource<'r> where Self: 'r;
+    type Resource<'r>
+    where
+        Self: 'r;
     /// The session type produced by `attach`.
-    type Session<'s>: 's where Self: 's;
+    type Session<'s>: 's
+    where
+        Self: 's;
     /// Bind the spec to a borrowed resource, returning a session.
     fn attach(self, resource: Self::Resource<'_>) -> Self::Session<'_>;
     /// Construct an owned session scoped to `f` and run `f` against it.
@@ -76,12 +80,18 @@ pub struct Exec<D, S>(pub(crate) S, PhantomData<D>);
 
 #[allow(missing_docs)] // trivial constructor/accessor pair
 impl<D, S> Exec<D, S> {
-    pub const fn new(inner: S) -> Self { Exec(inner, PhantomData) }
-    pub fn into_inner(self) -> S { self.0 }
+    pub const fn new(inner: S) -> Self {
+        Exec(inner, PhantomData)
+    }
+    pub fn into_inner(self) -> S {
+        self.0
+    }
 }
 
 impl<D, S: Clone> Clone for Exec<D, S> {
-    fn clone(&self) -> Self { Exec::new(self.0.clone()) }
+    fn clone(&self) -> Self {
+        Exec::new(self.0.clone())
+    }
 }
 impl<D, S: Copy> Copy for Exec<D, S> {}
 // ANCHOR_END: exec_struct
@@ -93,9 +103,14 @@ impl<D, S> Exec<D, S> {
     /// Run the inner strategy as an [`Executor`]. Inferred over `N`,
     /// `H`, `R`, and `G` from the arguments.
     pub fn run<N: 'static, H: 'static, R: 'static, G: TreeOps<N> + 'static>(
-        &self, fold: &<D as Domain<N>>::Fold<H, R>, graph: &G, root: &N,
+        &self,
+        fold: &<D as Domain<N>>::Fold<H, R>,
+        graph: &G,
+        root: &N,
     ) -> R
-    where D: Domain<N>, S: Executor<N, R, D, G>
+    where
+        D: Domain<N>,
+        S: Executor<N, R, D, G>,
     {
         Executor::<N, R, D, G>::run(&self.0, fold, graph, root)
     }
@@ -110,10 +125,7 @@ impl<D, S: ExecutorSpec> Exec<D, S> {
     /// `f` by value (wrapping a borrowed session inside a fresh
     /// `Exec<D, &Session>`), and return `f`'s result. The session
     /// is dropped at the end of the scope.
-    pub fn session<R>(
-        &self,
-        f: impl for<'s> FnOnce(Exec<D, &S::Session<'s>>) -> R,
-    ) -> R {
+    pub fn session<R>(&self, f: impl for<'s> FnOnce(Exec<D, &S::Session<'s>>) -> R) -> R {
         self.0.with_session(|session| f(Exec::new(session)))
     }
 
@@ -127,8 +139,8 @@ impl<D, S: ExecutorSpec> Exec<D, S> {
 
 // ── Blanket: Exec implements Executor for generic code ──
 
-impl<N: 'static, R: 'static, D: Domain<N>, G: TreeOps<N> + 'static, S: Executor<N, R, D, G>>
-    Executor<N, R, D, G> for Exec<D, S>
+impl<N: 'static, R: 'static, D: Domain<N>, G: TreeOps<N> + 'static, S: Executor<N, R, D, G>> Executor<N, R, D, G>
+    for Exec<D, S>
 {
     fn run<H: 'static>(&self, fold: &D::Fold<H, R>, graph: &G, root: &N) -> R {
         Executor::<N, R, D, G>::run(&self.0, fold, graph, root)
@@ -138,8 +150,8 @@ impl<N: 'static, R: 'static, D: Domain<N>, G: TreeOps<N> + 'static, S: Executor<
 // ── Blanket: &S implements Executor when S does ──
 // Enables wrapping borrowed sessions in adapters (e.g., SeedAdapter<&S>).
 
-impl<N: 'static, R: 'static, D: Domain<N>, G: TreeOps<N> + 'static, S: Executor<N, R, D, G>>
-    Executor<N, R, D, G> for &S
+impl<N: 'static, R: 'static, D: Domain<N>, G: TreeOps<N> + 'static, S: Executor<N, R, D, G>> Executor<N, R, D, G>
+    for &S
 {
     fn run<H: 'static>(&self, fold: &D::Fold<H, R>, graph: &G, root: &N) -> R {
         (**self).run(fold, graph, root)

@@ -14,7 +14,9 @@ pub(crate) struct FoldView<'a> {
 }
 
 impl FoldView<'_> {
-    pub fn event(&self) -> &EventCount { &self.pool_state.wake }
+    pub fn event(&self) -> &EventCount {
+        &self.pool_state.wake
+    }
 
     pub fn notify_idle(&self) {
         if self.idle_count.load(Ordering::Relaxed) > 0 {

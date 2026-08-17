@@ -14,8 +14,8 @@
 //! bounds on everything. Required for parallel executors (Funnel);
 //! practically only `D = Shared` satisfies this.
 
-use crate::domain::Domain;
 use super::core::Lift;
+use crate::domain::Domain;
 
 // ── ShapeCapable ─────────────────────────────────────────
 
@@ -26,32 +26,46 @@ pub trait ShapeCapable<N: 'static>: Domain<N> {
     type GrowXform<N2: 'static>: Clone + 'static;
     type TreeishXform<N2: 'static>: Clone + 'static;
     type FoldXform<H, R, N2, H2, R2>: Clone + 'static
-    where H: 'static, R: 'static, N2: 'static, H2: 'static, R2: 'static;
+    where
+        H: 'static,
+        R: 'static,
+        N2: 'static,
+        H2: 'static,
+        R2: 'static;
 
     fn apply_grow_xform<Seed: 'static, N2: 'static>(
         t: &Self::GrowXform<N2>,
         g: <Self as Domain<N>>::Grow<Seed, N>,
     ) -> <Self as Domain<N2>>::Grow<Seed, N2>
-    where Self: Domain<N2>;
+    where
+        Self: Domain<N2>;
 
     fn apply_treeish_xform<N2: 'static>(
         t: &Self::TreeishXform<N2>,
         g: <Self as Domain<N>>::Graph<N>,
     ) -> <Self as Domain<N2>>::Graph<N2>
-    where Self: Domain<N2>;
+    where
+        Self: Domain<N2>;
 
     fn apply_fold_xform<H, R, N2, H2, R2>(
         t: &Self::FoldXform<H, R, N2, H2, R2>,
         f: <Self as Domain<N>>::Fold<H, R>,
     ) -> <Self as Domain<N2>>::Fold<H2, R2>
-    where Self: Domain<N2>,
-          H: 'static, R: 'static, N2: 'static, H2: 'static, R2: 'static;
+    where
+        Self: Domain<N2>,
+        H: 'static,
+        R: 'static,
+        N2: 'static,
+        H2: 'static,
+        R2: 'static;
 
     fn identity_grow_xform() -> Self::GrowXform<N>
-    where N: Clone;
+    where
+        N: Clone;
 
     fn identity_treeish_xform() -> Self::TreeishXform<N>
-    where N: Clone;
+    where
+        N: Clone;
 
     fn identity_fold_xform<H: 'static, R: 'static>() -> Self::FoldXform<H, R, N, H, R>;
 
@@ -60,10 +74,11 @@ pub trait ShapeCapable<N: 'static>: Domain<N> {
     /// `SeedPipeline::with_constructed` which yields a treeish over
     /// N to the executor.
     fn fuse_grow_with_seeds<Seed>(
-        grow:  <Self as Domain<N>>::Grow<Seed, N>,
+        grow: <Self as Domain<N>>::Grow<Seed, N>,
         seeds: <Self as Domain<N>>::Graph<Seed>,
     ) -> <Self as Domain<N>>::Graph<N>
-    where Seed: Clone + 'static;
+    where
+        Seed: Clone + 'static;
 
     /// Storage type for `SeedLift`'s entry-heap thunk: a
     /// `Fn() -> H` whose backing pointer matches the domain's
@@ -79,41 +94,46 @@ pub trait ShapeCapable<N: 'static>: Domain<N> {
 /// Blanket marker for lifts that satisfy the bounds needed by the
 /// sequential executor (`Fused`): `Lift + Clone + 'static` with
 /// `Clone + 'static` on every output type.
-pub trait PureLift<D, N, H, R>:
-    Lift<D, N, H, R> + Clone + 'static
+pub trait PureLift<D, N, H, R>: Lift<D, N, H, R> + Clone + 'static
 where
     D: Domain<N> + Domain<Self::N2>,
-    N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
-    Self::N2:   Clone + 'static,
+    N: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
+    Self::N2: Clone + 'static,
     Self::MapH: Clone + 'static,
     Self::MapR: Clone + 'static,
-{}
+{
+}
 
 impl<L, D, N, H, R> PureLift<D, N, H, R> for L
 where
     L: Lift<D, N, H, R> + Clone + 'static,
     D: Domain<N> + Domain<L::N2>,
-    N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
-    L::N2:   Clone + 'static,
+    N: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
+    L::N2: Clone + 'static,
     L::MapH: Clone + 'static,
     L::MapR: Clone + 'static,
-{}
+{
+}
 
 // ── ShareableLift — parallel executor capability ─────────
 
 /// Blanket marker for lifts that additionally satisfy the
 /// `Send + Sync` bounds required by the parallel `Funnel` executor.
-pub trait ShareableLift<D, N, H, R>:
-    PureLift<D, N, H, R> + Send + Sync
+pub trait ShareableLift<D, N, H, R>: PureLift<D, N, H, R> + Send + Sync
 where
     D: Domain<N> + Domain<Self::N2>,
     N: Clone + Send + Sync + 'static,
     H: Clone + Send + Sync + 'static,
     R: Clone + Send + Sync + 'static,
-    Self::N2:   Clone + Send + Sync + 'static,
+    Self::N2: Clone + Send + Sync + 'static,
     Self::MapH: Clone + Send + Sync + 'static,
     Self::MapR: Clone + Send + Sync + 'static,
-{}
+{
+}
 
 impl<L, D, N, H, R> ShareableLift<D, N, H, R> for L
 where
@@ -122,7 +142,8 @@ where
     N: Clone + Send + Sync + 'static,
     H: Clone + Send + Sync + 'static,
     R: Clone + Send + Sync + 'static,
-    L::N2:   Clone + Send + Sync + 'static,
+    L::N2: Clone + Send + Sync + 'static,
     L::MapH: Clone + Send + Sync + 'static,
     L::MapR: Clone + Send + Sync + 'static,
-{}
+{
+}

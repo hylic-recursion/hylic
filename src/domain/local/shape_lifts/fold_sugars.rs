@@ -6,13 +6,15 @@
 use std::rc::Rc;
 
 use crate::domain::Local;
-use crate::domain::local::{InitFn, AccFn, FinFn};
+use crate::domain::local::{AccFn, FinFn, InitFn};
 use crate::ops::lift::shape::ShapeLift;
 
 impl Local {
     pub fn wrap_init_lift<N, H, R, W>(wrapper: W) -> ShapeLift<Local, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         W: Fn(&N, &dyn Fn(&N) -> H) -> H + 'static,
     {
         let w = Rc::new(wrapper);
@@ -29,7 +31,9 @@ impl Local {
 
     pub fn wrap_accumulate_lift<N, H, R, W>(wrapper: W) -> ShapeLift<Local, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         W: Fn(&mut H, &R, &dyn Fn(&mut H, &R)) + 'static,
     {
         let w = Rc::new(wrapper);
@@ -46,7 +50,9 @@ impl Local {
 
     pub fn wrap_finalize_lift<N, H, R, W>(wrapper: W) -> ShapeLift<Local, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         W: Fn(&H, &dyn Fn(&H) -> R) -> R + 'static,
     {
         let w = Rc::new(wrapper);
@@ -61,27 +67,30 @@ impl Local {
         )
     }
 
-    pub fn zipmap_lift<N, H, R, Extra, M>(mapper: M)
-        -> ShapeLift<Local, N, H, R, N, H, (R, Extra)>
+    pub fn zipmap_lift<N, H, R, Extra, M>(mapper: M) -> ShapeLift<Local, N, H, R, N, H, (R, Extra)>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         Extra: Clone + 'static,
         M: Fn(&R) -> Extra + 'static,
     {
         let m = Rc::new(mapper);
-        let ma = Rc::new(move |old: AccFn<H, R>| -> AccFn<H, (R, Extra)> {
-            Rc::new(move |h: &mut H, r: &(R, Extra)| old(h, &r.0))
-        });
+        let ma = Rc::new(
+            move |old: AccFn<H, R>| -> AccFn<H, (R, Extra)> { Rc::new(move |h: &mut H, r: &(R, Extra)| old(h, &r.0)) },
+        );
         let mf = {
             let m = m.clone();
-            Rc::new(move |old: FinFn<H, R>| -> FinFn<H, (R, Extra)> {
-                let m = m.clone();
-                Rc::new(move |h: &H| {
-                    let r = old(h);
-                    let extra = m(&r);
-                    (r, extra)
-                })
-            })
+            Rc::new(
+                move |old: FinFn<H, R>| -> FinFn<H, (R, Extra)> {
+                    let m = m.clone();
+                    Rc::new(move |h: &H| {
+                        let r = old(h);
+                        let extra = m(&r);
+                        (r, extra)
+                    })
+                },
+            )
         };
         Local::phases_lift::<N, H, R, H, (R, Extra), _, _, _>(
             Local::identity_init_mapper::<N, H>(),
@@ -90,10 +99,11 @@ impl Local {
         )
     }
 
-    pub fn map_r_bi_lift<N, H, R, RNew, Fwd, Bwd>(forward: Fwd, backward: Bwd)
-        -> ShapeLift<Local, N, H, R, N, H, RNew>
+    pub fn map_r_bi_lift<N, H, R, RNew, Fwd, Bwd>(forward: Fwd, backward: Bwd) -> ShapeLift<Local, N, H, R, N, H, RNew>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         RNew: Clone + 'static,
         Fwd: Fn(&R) -> RNew + 'static,
         Bwd: Fn(&RNew) -> R + 'static,
@@ -102,17 +112,21 @@ impl Local {
         let bwd = Rc::new(backward);
         let ma = {
             let bwd = bwd.clone();
-            Rc::new(move |old: AccFn<H, R>| -> AccFn<H, RNew> {
-                let bwd = bwd.clone();
-                Rc::new(move |h: &mut H, r: &RNew| old(h, &bwd(r)))
-            })
+            Rc::new(
+                move |old: AccFn<H, R>| -> AccFn<H, RNew> {
+                    let bwd = bwd.clone();
+                    Rc::new(move |h: &mut H, r: &RNew| old(h, &bwd(r)))
+                },
+            )
         };
         let mf = {
             let fwd = fwd.clone();
-            Rc::new(move |old: FinFn<H, R>| -> FinFn<H, RNew> {
-                let fwd = fwd.clone();
-                Rc::new(move |h: &H| fwd(&old(h)))
-            })
+            Rc::new(
+                move |old: FinFn<H, R>| -> FinFn<H, RNew> {
+                    let fwd = fwd.clone();
+                    Rc::new(move |h: &H| fwd(&old(h)))
+                },
+            )
         };
         Local::phases_lift::<N, H, R, H, RNew, _, _, _>(
             Local::identity_init_mapper::<N, H>(),

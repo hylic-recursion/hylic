@@ -9,13 +9,15 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use crate::domain::Local;
-use crate::domain::local::edgy::{edgy_visit, Edgy};
+use crate::domain::local::edgy::{Edgy, edgy_visit};
 use crate::ops::lift::shape::ShapeLift;
 
 impl Local {
     pub fn filter_edges_lift<N, H, R, P>(pred: P) -> ShapeLift<Local, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         P: Fn(&N) -> bool + 'static,
     {
         let pred = Rc::new(pred);
@@ -27,7 +29,9 @@ impl Local {
 
     pub fn wrap_visit_lift<N, H, R, W>(wrapper: W) -> ShapeLift<Local, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         W: Fn(&N, &mut dyn FnMut(&N), &dyn Fn(&N, &mut dyn FnMut(&N))) + 'static,
     {
         let w = Rc::new(wrapper);
@@ -46,10 +50,11 @@ impl Local {
     /// scoping the cache borrow tightly and dropping it before
     /// invoking the callback. Under `RefCell` a reentrant borrow
     /// panics rather than deadlocks, so the same care applies.
-    pub fn memoize_by_lift<N, H, R, K, KeyFn>(key_fn: KeyFn)
-        -> ShapeLift<Local, N, H, R, N, H, R>
+    pub fn memoize_by_lift<N, H, R, K, KeyFn>(key_fn: KeyFn) -> ShapeLift<Local, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         K: Eq + Hash + 'static,
         KeyFn: Fn(&N) -> K + 'static,
     {
@@ -65,12 +70,16 @@ impl Local {
                         cached.clone()
                     } else {
                         let mut collected: Vec<N> = Vec::new();
-                        g.visit(n, &mut |c: &N| collected.push(c.clone()));
+                        g.visit(n, &mut |c: &N| {
+                            collected.push(c.clone())
+                        });
                         cache_g.insert(k, collected.clone());
                         collected
                     }
                 };
-                for c in &children { cb(c); }
+                for c in &children {
+                    cb(c);
+                }
             })
         })
     }

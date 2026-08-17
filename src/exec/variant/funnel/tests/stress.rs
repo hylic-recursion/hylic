@@ -13,27 +13,41 @@ fn stress_1500_runs_impl<P: FunnelPolicy>() {
     Pool::with(nt, |pool| {
         for i in 0..1500 {
             run_on_pool::<P, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &graph, &tree), expected, "iteration {i}");
+                assert_eq!(
+                    exec.run(&fold, &graph, &tree),
+                    expected,
+                    "iteration {i}"
+                );
             });
         }
     });
 }
 
 #[test]
-fn stress_1500_runs_pw() { stress_1500_runs_impl::<policy::Default>(); }
+fn stress_1500_runs_pw() {
+    stress_1500_runs_impl::<policy::Default>();
+}
 
 #[test]
-fn stress_1500_runs_sh() { stress_1500_runs_impl::<policy::SharedDefault>(); }
+fn stress_1500_runs_sh() {
+    stress_1500_runs_impl::<policy::SharedDefault>();
+}
 
 fn stress_1500_runs_adjacency_impl<P: FunnelPolicy>() {
     let adj = gen_adj(200, 8);
     let ch = adj.clone();
-    let treeish = crate::graph::treeish_visit(move |n: &usize, cb: &mut dyn FnMut(&usize)| {
-        for &child in &ch[*n] { cb(&child); }
-    });
+    let treeish = crate::graph::treeish_visit(
+        move |n: &usize, cb: &mut dyn FnMut(&usize)| {
+            for &child in &ch[*n] {
+                cb(&child);
+            }
+        },
+    );
     let fold = dom::fold(
         |_: &usize| 0u64,
-        |h: &mut u64, c: &u64| { *h += c; },
+        |h: &mut u64, c: &u64| {
+            *h += c;
+        },
         |h: &u64| *h,
     );
     let expected = dom::FUSED.run(&fold, &treeish, &0usize);
@@ -47,16 +61,24 @@ fn stress_1500_runs_adjacency_impl<P: FunnelPolicy>() {
         );
         let exec = dom::exec(spec.attach(pool));
         for i in 0..1500 {
-            assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "iteration {i}");
+            assert_eq!(
+                exec.run(&fold, &treeish, &0usize),
+                expected,
+                "iteration {i}"
+            );
         }
     });
 }
 
 #[test]
-fn stress_1500_runs_adjacency_pw() { stress_1500_runs_adjacency_impl::<policy::Default>(); }
+fn stress_1500_runs_adjacency_pw() {
+    stress_1500_runs_adjacency_impl::<policy::Default>();
+}
 
 #[test]
-fn stress_1500_runs_adjacency_sh() { stress_1500_runs_adjacency_impl::<policy::SharedDefault>(); }
+fn stress_1500_runs_adjacency_sh() {
+    stress_1500_runs_adjacency_impl::<policy::SharedDefault>();
+}
 
 fn pool_lifecycle_impl<P: FunnelPolicy>() {
     let tree = big_tree(10, 3);
@@ -72,10 +94,14 @@ fn pool_lifecycle_impl<P: FunnelPolicy>() {
 }
 
 #[test]
-fn pool_lifecycle_pw() { pool_lifecycle_impl::<policy::Default>(); }
+fn pool_lifecycle_pw() {
+    pool_lifecycle_impl::<policy::Default>();
+}
 
 #[test]
-fn pool_lifecycle_sh() { pool_lifecycle_impl::<policy::SharedDefault>(); }
+fn pool_lifecycle_sh() {
+    pool_lifecycle_impl::<policy::SharedDefault>();
+}
 
 // ── High-iteration mixed-policy stress (criterion reproduction) ──
 //
@@ -87,17 +113,26 @@ fn pool_lifecycle_sh() { pool_lifecycle_impl::<policy::SharedDefault>(); }
 fn noop_fold() -> dom::Fold<usize, u64, u64> {
     dom::fold(
         |_: &usize| 0u64,
-        |h: &mut u64, c: &u64| { *h += c; },
+        |h: &mut u64, c: &u64| {
+            *h += c;
+        },
         |h: &u64| *h,
     )
 }
 
-fn noop_adj() -> (std::sync::Arc<Vec<Vec<usize>>>, crate::graph::Treeish<usize>) {
+fn noop_adj() -> (
+    std::sync::Arc<Vec<Vec<usize>>>,
+    crate::graph::Treeish<usize>,
+) {
     let adj = gen_adj(200, 8);
     let ch = adj.clone();
-    let treeish = crate::graph::treeish_visit(move |n: &usize, cb: &mut dyn FnMut(&usize)| {
-        for &child in &ch[*n] { cb(&child); }
-    });
+    let treeish = crate::graph::treeish_visit(
+        move |n: &usize, cb: &mut dyn FnMut(&usize)| {
+            for &child in &ch[*n] {
+                cb(&child);
+            }
+        },
+    );
     (adj, treeish)
 }
 
@@ -112,12 +147,20 @@ fn mixed_policy_pw_then_sh() {
     Pool::with(nt, |pool| {
         for i in 0..10_000 {
             run_on_pool::<policy::Default, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "pw iteration {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "pw iteration {i}"
+                );
             });
         }
         for i in 0..10_000 {
             run_on_pool::<policy::SharedDefault, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "sh iteration {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "sh iteration {i}"
+                );
             });
         }
     });
@@ -134,22 +177,38 @@ fn mixed_policy_all_axes() {
     Pool::with(nt, |pool| {
         for i in 0..5_000 {
             run_on_pool::<policy::Default, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "pw.final {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "pw.final {i}"
+                );
             });
         }
         for i in 0..5_000 {
             run_on_pool::<policy::PerWorkerArrival, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "pw.arrive {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "pw.arrive {i}"
+                );
             });
         }
         for i in 0..5_000 {
             run_on_pool::<policy::SharedDefault, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "sh.final {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "sh.final {i}"
+                );
             });
         }
         for i in 0..5_000 {
             run_on_pool::<policy::WideLight, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "sh.arrive {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "sh.arrive {i}"
+                );
             });
         }
     });
@@ -166,7 +225,11 @@ fn shared_noop_stress() {
     Pool::with(nt, |pool| {
         for i in 0..20_000 {
             run_on_pool::<policy::SharedDefault, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "iteration {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "iteration {i}"
+                );
             });
         }
     });
@@ -183,7 +246,11 @@ fn shared_arrive_noop_stress() {
     Pool::with(nt, |pool| {
         for i in 0..20_000 {
             run_on_pool::<policy::WideLight, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "iteration {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "iteration {i}"
+                );
             });
         }
     });
@@ -200,16 +267,32 @@ fn mixed_policy_interleaved() {
     Pool::with(nt, |pool| {
         for i in 0..2_500 {
             run_on_pool::<policy::Default, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "pw.final {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "pw.final {i}"
+                );
             });
             run_on_pool::<policy::PerWorkerArrival, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "pw.arrive {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "pw.arrive {i}"
+                );
             });
             run_on_pool::<policy::SharedDefault, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "sh.final {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "sh.final {i}"
+                );
             });
             run_on_pool::<policy::WideLight, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "sh.arrive {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "sh.arrive {i}"
+                );
             });
         }
     });
@@ -226,12 +309,20 @@ fn mixed_then_lifecycle() {
     Pool::with(nt, |pool| {
         for i in 0..10_000 {
             run_on_pool::<policy::Default, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "pw {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "pw {i}"
+                );
             });
         }
         for i in 0..10_000 {
             run_on_pool::<policy::SharedDefault, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "sh {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "sh {i}"
+                );
             });
         }
     });
@@ -242,7 +333,11 @@ fn mixed_then_lifecycle() {
     let exp = dom::FUSED.run(&sum, &graph, &tree);
     for i in 0..1_000 {
         with_exec::<policy::Default, _>(nt, |exec| {
-            assert_eq!(exec.run(&sum, &graph, &tree), exp, "lifecycle {i}");
+            assert_eq!(
+                exec.run(&sum, &graph, &tree),
+                exp,
+                "lifecycle {i}"
+            );
         });
     }
 }
@@ -251,8 +346,8 @@ fn mixed_then_lifecycle() {
 /// Instruments init() to record thread IDs via AtomicU64 bitmask.
 #[test]
 fn thread_participation_diagnostic() {
-    use std::sync::atomic::AtomicU64;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
 
     let nt = n_threads();
     let (_adj, treeish) = noop_adj();
@@ -270,10 +365,15 @@ fn thread_participation_diagnostic() {
             let tid_bits = unsafe { std::mem::transmute::<std::thread::ThreadId, u64>(tid) };
             // Use low bits of tid as a hash into 64-bit mask
             let bit = (tid_bits % 64) as u32;
-            p.fetch_or(1u64 << bit, std::sync::atomic::Ordering::Relaxed);
+            p.fetch_or(
+                1u64 << bit,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             0u64
         },
-        |h: &mut u64, c: &u64| { *h += c; },
+        |h: &mut u64, c: &u64| {
+            *h += c;
+        },
         |h: &u64| *h,
     );
 
@@ -312,16 +412,32 @@ fn mixed_policy_interleaved_50k() {
     Pool::with(nt, |pool| {
         for i in 0..12_500 {
             run_on_pool::<policy::Default, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "pw.final {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "pw.final {i}"
+                );
             });
             run_on_pool::<policy::PerWorkerArrival, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "pw.arrive {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "pw.arrive {i}"
+                );
             });
             run_on_pool::<policy::SharedDefault, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "sh.final {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "sh.final {i}"
+                );
             });
             run_on_pool::<policy::WideLight, _>(pool, nt, |exec| {
-                assert_eq!(exec.run(&fold, &treeish, &0usize), expected, "sh.arrive {i}");
+                assert_eq!(
+                    exec.run(&fold, &treeish, &0usize),
+                    expected,
+                    "sh.arrive {i}"
+                );
             });
         }
     });

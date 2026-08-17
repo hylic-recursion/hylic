@@ -13,23 +13,23 @@
 //! `SeedNode<N>` is SeedLift's output type and lives here next
 //! to SeedLift so both travel together with the core crate.
 
+pub mod bare;
+pub mod capability;
+pub mod composed;
 pub mod core;
 pub mod identity;
-pub mod composed;
-pub mod capability;
-pub mod bare;
-pub mod shape;
 pub mod seed_lift;
 pub mod seed_node;
+pub mod shape;
 
+pub use bare::LiftBare;
+pub use capability::{PureLift, ShapeCapable, ShareableLift};
+pub use composed::ComposedLift;
 pub use core::Lift;
 pub use identity::IdentityLift;
-pub use composed::ComposedLift;
-pub use capability::{ShapeCapable, PureLift, ShareableLift};
-pub use bare::LiftBare;
-pub use shape::ShapeLift;
 pub use seed_lift::SeedLift;
 pub use seed_node::SeedNode;
+pub use shape::ShapeLift;
 
 /// Library-internal access to SeedNode's variants. `hylic-pipeline`
 /// imports this for the Node/EntryRoot dispatch inside the

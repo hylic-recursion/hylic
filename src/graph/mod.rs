@@ -10,9 +10,5 @@
 pub mod edgy;
 pub mod visit;
 
-pub use edgy::{
-    Edgy, Treeish,
-    edgy, edgy_visit,
-    treeish, treeish_visit, treeish_from,
-};
+pub use edgy::{Edgy, Treeish, edgy, edgy_visit, treeish, treeish_from, treeish_visit};
 pub use visit::{Visit, visit_slice};

@@ -84,7 +84,9 @@ impl Pool<'_> {
     }
 
     /// Number of worker threads in this pool.
-    pub fn n_workers(&self) -> usize { self.state.n_threads }
+    pub fn n_workers(&self) -> usize {
+        self.state.n_threads
+    }
 }
 
 // ANCHOR: dispatch
@@ -95,7 +97,10 @@ pub(crate) fn dispatch<R>(state: &PoolState, job: &Job, body: impl FnOnce() -> R
     let _guard = state.dispatch_lock.lock().unwrap();
 
     // Publish: make job visible to workers
-    state.job_ptr.store(job as *const Job as *mut (), Ordering::Release);
+    state.job_ptr.store(
+        job as *const Job as *mut (),
+        Ordering::Release,
+    );
     state.wake.notify_all();
 
     // Body: caller participates in the fold
@@ -112,8 +117,10 @@ pub(crate) fn dispatch<R>(state: &PoolState, job: &Job, body: impl FnOnce() -> R
     while state.in_job.load(Ordering::Acquire) > 0 {
         spins += 1;
         if spins > 5_000_000 {
-            panic!("dispatch latch: {} threads still in job region",
-                state.in_job.load(Ordering::Relaxed));
+            panic!(
+                "dispatch latch: {} threads still in job region",
+                state.in_job.load(Ordering::Relaxed)
+            );
         }
         std::hint::spin_loop();
     }
@@ -128,7 +135,9 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
     loop {
         loop {
             let token = state.wake.prepare();
-            if state.shutdown.load(Ordering::Acquire) { return; }
+            if state.shutdown.load(Ordering::Acquire) {
+                return;
+            }
             if token.epoch() > last_epoch {
                 last_epoch = token.epoch();
                 break;
@@ -153,7 +162,9 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
             // cast erased at the Job boundary. The caller (dispatch)
             // guarantees the FoldState is live for the duration of
             // this call via the same `in_job` latch.
-            unsafe { (job.call)(job.data, thread_idx); }
+            unsafe {
+                (job.call)(job.data, thread_idx);
+            }
         }
         state.in_job.fetch_sub(1, Ordering::Release);
     }

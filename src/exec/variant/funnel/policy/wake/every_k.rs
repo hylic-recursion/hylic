@@ -17,12 +17,16 @@ impl<const K: u32> WakeStrategy for EveryK<K> {
     type Spec = EveryKSpec;
     type State = u32;
 
-    fn init_state(_spec: &EveryKSpec) -> u32 { 0 }
+    fn init_state(_spec: &EveryKSpec) -> u32 {
+        0
+    }
 
     fn should_notify(count: &mut u32) -> bool {
         *count += 1;
         *count == 1 || *count % K == 0
     }
 
-    fn reset(count: &mut u32) { *count = 0; }
+    fn reset(count: &mut u32) {
+        *count = 0;
+    }
 }

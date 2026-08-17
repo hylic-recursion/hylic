@@ -5,13 +5,13 @@
 
 #![allow(missing_docs)] // module-level: public items are per-domain/per-policy mirrors of documented primitives
 
-pub mod queue;
 pub mod accumulate;
+pub mod queue;
 pub mod wake;
 
-use std::marker::PhantomData;
-use queue::WorkStealing;
 use accumulate::AccumulateStrategy;
+use queue::WorkStealing;
+use std::marker::PhantomData;
 use wake::WakeStrategy;
 
 // ANCHOR: funnel_policy_trait
@@ -80,14 +80,14 @@ pub type DeepNarrow = Policy<queue::PerWorker, accumulate::OnFinalize, wake::Eve
 // ── Typestate axis builders ──────────────────────
 // Only available when P = Policy<Q, A, W> (not custom FunnelPolicy impls).
 
-impl<Q: WorkStealing, A: AccumulateStrategy, W: WakeStrategy>
-    super::Spec<Policy<Q, A, W>>
-{
+impl<Q: WorkStealing, A: AccumulateStrategy, W: WakeStrategy> super::Spec<Policy<Q, A, W>> {
     /// Change queue strategy. Provide the new queue's Spec.
     pub fn with_queue<Q2: WorkStealing>(self, queue_spec: Q2::Spec) -> super::Spec<Policy<Q2, A, W>> {
         super::Spec {
             default_pool_size: self.default_pool_size,
-            queue: queue_spec, accumulate: self.accumulate, wake: self.wake,
+            queue: queue_spec,
+            accumulate: self.accumulate,
+            wake: self.wake,
         }
     }
 
@@ -95,7 +95,9 @@ impl<Q: WorkStealing, A: AccumulateStrategy, W: WakeStrategy>
     pub fn with_accumulate<A2: AccumulateStrategy>(self, acc_spec: A2::Spec) -> super::Spec<Policy<Q, A2, W>> {
         super::Spec {
             default_pool_size: self.default_pool_size,
-            queue: self.queue, accumulate: acc_spec, wake: self.wake,
+            queue: self.queue,
+            accumulate: acc_spec,
+            wake: self.wake,
         }
     }
 
@@ -103,7 +105,9 @@ impl<Q: WorkStealing, A: AccumulateStrategy, W: WakeStrategy>
     pub fn with_wake<W2: WakeStrategy>(self, wake_spec: W2::Spec) -> super::Spec<Policy<Q, A, W2>> {
         super::Spec {
             default_pool_size: self.default_pool_size,
-            queue: self.queue, accumulate: self.accumulate, wake: wake_spec,
+            queue: self.queue,
+            accumulate: self.accumulate,
+            wake: wake_spec,
         }
     }
 }

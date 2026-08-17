@@ -7,13 +7,13 @@
 
 #![allow(missing_docs)] // module-level: public items are per-domain/per-policy mirrors of documented primitives
 
+pub mod every_k;
 pub mod every_push;
 pub mod once_per_batch;
-pub mod every_k;
 
+pub use every_k::EveryK;
 pub use every_push::EveryPush;
 pub use once_per_batch::OncePerBatch;
-pub use every_k::EveryK;
 
 // ANCHOR: wake_strategy_trait
 /// Wake strategy: when to notify idle workers of pushed tasks.

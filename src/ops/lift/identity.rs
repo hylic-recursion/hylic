@@ -1,8 +1,8 @@
 //! IdentityLift — unit of Lift composition. Polymorphic over any
 //! domain D and any (N, H, R). N-preserving, trivially.
 
-use crate::domain::Domain;
 use super::core::Lift;
+use crate::domain::Domain;
 
 #[must_use]
 // ANCHOR: identity_lift
@@ -11,25 +11,29 @@ use super::core::Lift;
 pub struct IdentityLift;
 // ANCHOR_END: identity_lift
 
-impl Clone for IdentityLift { fn clone(&self) -> Self { *self } }
+impl Clone for IdentityLift {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
 impl Copy for IdentityLift {}
 
 impl<D, N, H, R> Lift<D, N, H, R> for IdentityLift
-where D: Domain<N>,
-      N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+where
+    D: Domain<N>,
+    N: Clone + 'static,
+    H: Clone + 'static,
+    R: Clone + 'static,
 {
-    type N2   = N;
+    type N2 = N;
     type MapH = H;
     type MapR = R;
 
     fn apply<T>(
         &self,
         treeish: <D as Domain<N>>::Graph<N>,
-        fold:    <D as Domain<N>>::Fold<H, R>,
-        cont: impl FnOnce(
-            <D as Domain<N>>::Graph<N>,
-            <D as Domain<N>>::Fold<H, R>,
-        ) -> T,
+        fold: <D as Domain<N>>::Fold<H, R>,
+        cont: impl FnOnce(<D as Domain<N>>::Graph<N>, <D as Domain<N>>::Fold<H, R>) -> T,
     ) -> T {
         cont(treeish, fold)
     }

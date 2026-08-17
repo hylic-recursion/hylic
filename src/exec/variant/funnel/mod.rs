@@ -15,14 +15,14 @@ pub(crate) mod infra;
 pub mod policy;
 pub mod pool;
 
-pub use policy::{queue, accumulate, wake};
-pub use pool::Pool;
 pub use infra::steal_queue::StealQueue;
+pub use policy::{accumulate, queue, wake};
+pub use pool::Pool;
 
-use crate::domain::Domain;
 use super::super::{Executor, ExecutorSpec};
-use policy::FunnelPolicy;
+use crate::domain::Domain;
 use accumulate::AccumulateStrategy;
+use policy::FunnelPolicy;
 use queue::WorkStealing;
 use wake::WakeStrategy;
 
@@ -38,14 +38,19 @@ pub struct Spec<P: FunnelPolicy = policy::Default> {
 // ANCHOR_END: funnel_spec
 
 impl<P: FunnelPolicy> Clone for Spec<P> {
-    fn clone(&self) -> Self { *self }
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 impl<P: FunnelPolicy> Copy for Spec<P> {}
 
 impl<P: FunnelPolicy> std::fmt::Debug for Spec<P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Spec")
-            .field("default_pool_size", &self.default_pool_size)
+            .field(
+                "default_pool_size",
+                &self.default_pool_size,
+            )
             .finish()
     }
 }
@@ -62,8 +67,11 @@ impl<P: FunnelPolicy> std::fmt::Debug for Session<'_, P> {
 
 impl Spec<policy::Default> {
     pub fn default(n_workers: usize) -> Self {
-        Spec { default_pool_size: n_workers,
-            queue: queue::per_worker::PerWorkerSpec { deque_capacity: 4096 },
+        Spec {
+            default_pool_size: n_workers,
+            queue: queue::per_worker::PerWorkerSpec {
+                deque_capacity: 4096,
+            },
             accumulate: accumulate::on_finalize::OnFinalizeSpec,
             wake: wake::every_push::EveryPushSpec,
         }
@@ -80,15 +88,13 @@ impl Spec<policy::GraphHeavy> {
 
 impl Spec<policy::PerWorkerArrival> {
     pub fn for_perworker_arrival(n_workers: usize) -> Self {
-        Spec::default(n_workers)
-            .with_accumulate::<accumulate::OnArrival>(accumulate::on_arrival::OnArrivalSpec)
+        Spec::default(n_workers).with_accumulate::<accumulate::OnArrival>(accumulate::on_arrival::OnArrivalSpec)
     }
 }
 
 impl Spec<policy::SharedDefault> {
     pub fn for_shared_default(n_workers: usize) -> Self {
-        Spec::default(n_workers)
-            .with_queue::<queue::Shared>(queue::shared::SharedSpec)
+        Spec::default(n_workers).with_queue::<queue::Shared>(queue::shared::SharedSpec)
     }
 }
 
@@ -102,15 +108,13 @@ impl Spec<policy::WideLight> {
 
 impl Spec<policy::LowOverhead> {
     pub fn for_low_overhead(n_workers: usize) -> Self {
-        Spec::default(n_workers)
-            .with_wake::<wake::OncePerBatch>(wake::once_per_batch::OncePerBatchSpec)
+        Spec::default(n_workers).with_wake::<wake::OncePerBatch>(wake::once_per_batch::OncePerBatchSpec)
     }
 }
 
 impl Spec<policy::HighThroughput> {
     pub fn for_high_throughput(n_workers: usize) -> Self {
-        Spec::default(n_workers)
-            .with_wake::<wake::EveryK<4>>(wake::every_k::EveryKSpec)
+        Spec::default(n_workers).with_wake::<wake::EveryK<4>>(wake::every_k::EveryKSpec)
     }
 }
 
@@ -126,7 +130,9 @@ impl Spec<policy::StreamingWide> {
 impl Spec<policy::DeepNarrow> {
     pub fn for_deep_narrow(n_workers: usize) -> Self {
         Spec::default(n_workers)
-            .with_queue::<queue::PerWorker>(queue::per_worker::PerWorkerSpec { deque_capacity: 2048 })
+            .with_queue::<queue::PerWorker>(queue::per_worker::PerWorkerSpec {
+                deque_capacity: 2048,
+            })
             .with_wake::<wake::EveryK<2>>(wake::every_k::EveryKSpec)
     }
 }
@@ -138,7 +144,12 @@ impl<P: FunnelPolicy> Spec<P> {
         accumulate: <P::Accumulate as AccumulateStrategy>::Spec,
         wake: <P::Wake as WakeStrategy>::Spec,
     ) -> Self {
-        Spec { default_pool_size: n_workers, queue, accumulate, wake }
+        Spec {
+            default_pool_size: n_workers,
+            queue,
+            accumulate,
+            wake,
+        }
     }
 }
 
@@ -149,11 +160,16 @@ impl<P: FunnelPolicy> ExecutorSpec for Spec<P> {
     type Session<'s> = Session<'s, P>;
 
     fn attach(self, pool: <Self as ExecutorSpec>::Resource<'_>) -> Session<'_, P> {
-        Session { pool_state: pool.state, spec: self }
+        Session {
+            pool_state: pool.state,
+            spec: self,
+        }
     }
 
     fn with_session<R>(&self, f: impl for<'s> FnOnce(&Session<'s, P>) -> R) -> R {
-        Pool::with(self.default_pool_size, |pool| f(&(*self).attach(pool)))
+        Pool::with(self.default_pool_size, |pool| {
+            f(&(*self).attach(pool))
+        })
     }
 }
 
@@ -161,7 +177,8 @@ impl<P: FunnelPolicy> ExecutorSpec for Spec<P> {
 
 impl<N, R, D: Domain<N>, G, P: FunnelPolicy> Executor<N, R, D, G> for Spec<P>
 where
-    N: Clone + Send + 'static, R: Send + 'static,
+    N: Clone + Send + 'static,
+    R: Send + 'static,
     G: crate::ops::TreeOps<N> + Send + Sync + 'static,
 {
     fn run<H: 'static>(&self, fold: &D::Fold<H, R>, graph: &G, root: &N) -> R {
@@ -182,11 +199,18 @@ pub struct Session<'s, P: FunnelPolicy = policy::Default> {
 
 impl<N, R, D: Domain<N>, G, P: FunnelPolicy> Executor<N, R, D, G> for Session<'_, P>
 where
-    N: Clone + Send + 'static, R: Send + 'static,
+    N: Clone + Send + 'static,
+    R: Send + 'static,
     G: crate::ops::TreeOps<N> + Send + Sync + 'static,
 {
     fn run<H: 'static>(&self, fold: &D::Fold<H, R>, graph: &G, root: &N) -> R {
-        dispatch::run_fold::<_, _, _, _, _, P>(fold, graph, root, self.pool_state, &self.spec)
+        dispatch::run_fold::<_, _, _, _, _, P>(
+            fold,
+            graph,
+            root,
+            self.pool_state,
+            &self.spec,
+        )
     }
 }
 

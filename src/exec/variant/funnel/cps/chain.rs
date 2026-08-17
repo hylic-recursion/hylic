@@ -9,10 +9,10 @@
 //! atomically. Store advances cursor and releases gate in one write.
 //! No separate sweeping flag, no separate cursor store.
 
+use crate::ops::FoldOps;
 use std::cell::UnsafeCell;
 use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
-use crate::ops::FoldOps;
 
 pub const INITIAL_CAP: usize = 8;
 
@@ -57,7 +57,11 @@ struct OverflowBuf<R> {
 impl<R> OverflowBuf<R> {
     fn new(capacity: usize) -> Self {
         let slots: Vec<SlotCell<R>> = (0..capacity).map(|_| SlotCell::empty()).collect();
-        OverflowBuf { slots: slots.into_boxed_slice(), next: AtomicPtr::new(std::ptr::null_mut()), capacity }
+        OverflowBuf {
+            slots: slots.into_boxed_slice(),
+            next: AtomicPtr::new(std::ptr::null_mut()),
+            capacity,
+        }
     }
 }
 
@@ -69,8 +73,12 @@ unsafe impl Send for SlotRef {}
 unsafe impl Sync for SlotRef {}
 
 // ANCHOR: state_packing
-fn pack_total(total: u32) -> u64 { (total as u64) << 32 }
-fn unpack(state: u64) -> (u32, u32) { (state as u32, (state >> 32) as u32) }
+fn pack_total(total: u32) -> u64 {
+    (total as u64) << 32
+}
+fn unpack(state: u64) -> (u32, u32) {
+    (state as u32, (state >> 32) as u32)
+}
 // ANCHOR_END: state_packing
 
 /// Bit 31 of `sweep`: gate flag. Set = someone is sweeping the heap.
@@ -81,9 +89,9 @@ pub struct FoldChain<H, R> {
     heap: UnsafeCell<H>,
     first: SlotBuf<R>,
     appended: AtomicU32,
-    state: AtomicU64,       // low32: events_done, high32: total (0=unknown)
-    sweep: AtomicU32,       // bit31: sweeping gate, bits 0-30: cursor position
-    done: AtomicBool,       // finalized
+    state: AtomicU64, // low32: events_done, high32: total (0=unknown)
+    sweep: AtomicU32, // bit31: sweeping gate, bits 0-30: cursor position
+    done: AtomicBool, // finalized
 }
 // ANCHOR_END: fold_chain_struct
 
@@ -118,21 +126,29 @@ impl<H, R> FoldChain<H, R> {
         // SAFETY: each slot is delivered exactly once (slots come from
         // append_slot + SlotRef, never cloned). The Release store on
         // `filled` publishes the write to whoever sweeps via Acquire.
-        unsafe { (*cell.result.get()).write(result); }
+        unsafe {
+            (*cell.result.get()).write(result);
+        }
         cell.filled.store(true, Ordering::Release);
 
         let prev = self.state.fetch_add(1, Ordering::Relaxed);
         let (done_before, total) = unpack(prev);
         let am_finalizer = total > 0 && done_before + 1 >= total;
-    // ANCHOR_END: deliver_ticket
+        // ANCHOR_END: deliver_ticket
 
-        if let Some(r) = self.try_sweep(fold) { return Some(r); }
+        if let Some(r) = self.try_sweep(fold) {
+            return Some(r);
+        }
 
         if am_finalizer {
             let mut spins = 0u32;
             loop {
-                if self.done.load(Ordering::Acquire) { return None; }
-                if let Some(r) = self.try_sweep(fold) { return Some(r); }
+                if self.done.load(Ordering::Acquire) {
+                    return None;
+                }
+                if let Some(r) = self.try_sweep(fold) {
+                    return Some(r);
+                }
                 spins += 1;
                 if spins > 50_000_000 {
                     panic!("deliver_and_sweep finalizer stuck: gate holder not releasing");
@@ -153,13 +169,19 @@ impl<H, R> FoldChain<H, R> {
         let (done_before, _) = unpack(prev);
         let am_finalizer = done_before >= total;
 
-        if let Some(r) = self.try_sweep(fold) { return Some(r); }
+        if let Some(r) = self.try_sweep(fold) {
+            return Some(r);
+        }
 
         if am_finalizer {
             let mut spins = 0u32;
             loop {
-                if self.done.load(Ordering::Acquire) { return None; }
-                if let Some(r) = self.try_sweep(fold) { return Some(r); }
+                if self.done.load(Ordering::Acquire) {
+                    return None;
+                }
+                if let Some(r) = self.try_sweep(fold) {
+                    return Some(r);
+                }
                 spins += 1;
                 if spins > 50_000_000 {
                     panic!("set_total_and_sweep finalizer stuck: gate holder not releasing");
@@ -178,7 +200,9 @@ impl<H, R> FoldChain<H, R> {
         let cell = self.slot_at(slot.0);
         // SAFETY: each slot is delivered exactly once; Release on
         // `filled` pairs with Acquire in bulk_finalize / try_sweep.
-        unsafe { (*cell.result.get()).write(result); }
+        unsafe {
+            (*cell.result.get()).write(result);
+        }
         cell.filled.store(true, Ordering::Release);
 
         let prev = self.state.fetch_add(1, Ordering::Relaxed);
@@ -213,7 +237,10 @@ impl<H, R> FoldChain<H, R> {
             while !self.slot_at(pos).filled.load(Ordering::Acquire) {
                 spins += 1;
                 if spins > 50_000_000 {
-                    panic!("bulk_finalize: slot {} not filled after ticket confirmed all events", pos);
+                    panic!(
+                        "bulk_finalize: slot {} not filled after ticket confirmed all events",
+                        pos
+                    );
                 }
                 std::hint::spin_loop();
             }
@@ -237,8 +264,19 @@ impl<H, R> FoldChain<H, R> {
     /// Store on `sweep` advances cursor and releases gate in one write.
     fn try_sweep<N>(&self, fold: &impl FoldOps<N, H, R>) -> Option<R> {
         let s = self.sweep.load(Ordering::Relaxed);
-        if s & SWEEPING != 0 { return None; }
-        if self.sweep.compare_exchange(s, s | SWEEPING, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        if s & SWEEPING != 0 {
+            return None;
+        }
+        if self
+            .sweep
+            .compare_exchange(
+                s,
+                s | SWEEPING,
+                Ordering::Acquire,
+                Ordering::Relaxed,
+            )
+            .is_err()
+        {
             return None;
         }
         if self.done.load(Ordering::Relaxed) {
@@ -255,7 +293,9 @@ impl<H, R> FoldChain<H, R> {
         let appended = self.appended.load(Ordering::Relaxed);
 
         while pos < appended {
-            if !self.slot_at(pos).filled.load(Ordering::Acquire) { break; }
+            if !self.slot_at(pos).filled.load(Ordering::Acquire) {
+                break;
+            }
             // SAFETY: filled=true (Acquire) pairs with the writer's
             // Release, so the slot is fully initialized. The sweep
             // cursor is monotonic — each position is consumed exactly
@@ -280,7 +320,9 @@ impl<H, R> FoldChain<H, R> {
     }
 
     #[cfg(test)]
-    fn is_done(&self) -> bool { self.done.load(Ordering::Relaxed) }
+    fn is_done(&self) -> bool {
+        self.done.load(Ordering::Relaxed)
+    }
 
     fn slot_at(&self, index: u32) -> &SlotCell<R> {
         let idx = index as usize;
@@ -290,13 +332,19 @@ impl<H, R> FoldChain<H, R> {
         let mut remaining = idx - INITIAL_CAP;
         let mut ptr = self.first.next.load(Ordering::Acquire);
         loop {
-            assert!(!ptr.is_null(), "slot_at: index {} beyond allocated buffers", index);
+            assert!(
+                !ptr.is_null(),
+                "slot_at: index {} beyond allocated buffers",
+                index
+            );
             // SAFETY: overflow buffers, once installed, are never
             // freed while this FoldChain is live — Drop walks them
             // via &mut self. Acquire load pairs with the Release CAS
             // in ensure_overflow.
             let buf = unsafe { &*ptr };
-            if remaining < buf.capacity { return &buf.slots[remaining]; }
+            if remaining < buf.capacity {
+                return &buf.slots[remaining];
+            }
             remaining -= buf.capacity;
             ptr = buf.next.load(Ordering::Acquire);
         }
@@ -311,23 +359,32 @@ impl<H, R> FoldChain<H, R> {
                 let new_cap = covered;
                 let new_buf = Box::into_raw(Box::new(OverflowBuf::new(new_cap)));
                 match tail_next.compare_exchange(
-                    std::ptr::null_mut(), new_buf, Ordering::AcqRel, Ordering::Acquire,
+                    std::ptr::null_mut(),
+                    new_buf,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
                 ) {
                     // SAFETY: CAS Ok transfers ownership of new_buf to
                     // `tail_next`; the box will be freed by Drop.
                     Ok(_) => {
                         covered += new_cap;
-                        if idx < covered { return; }
+                        if idx < covered {
+                            return;
+                        }
                         tail_next = unsafe { &(*new_buf).next };
                     }
                     // SAFETY (Err): we lost the race, so new_buf is
                     // ours to free. `existing` was installed by the
                     // winner and lives for &self's lifetime.
                     Err(existing) => {
-                        unsafe { drop(Box::from_raw(new_buf)); }
+                        unsafe {
+                            drop(Box::from_raw(new_buf));
+                        }
                         let buf = unsafe { &*existing };
                         covered += buf.capacity;
-                        if idx < covered { return; }
+                        if idx < covered {
+                            return;
+                        }
                         tail_next = &buf.next;
                     }
                 }
@@ -336,7 +393,9 @@ impl<H, R> FoldChain<H, R> {
                 // lifetime (freed only in Drop via &mut self).
                 let buf = unsafe { &*ptr };
                 covered += buf.capacity;
-                if idx < covered { return; }
+                if idx < covered {
+                    return;
+                }
                 tail_next = &buf.next;
             }
         }
@@ -362,25 +421,40 @@ mod tests {
 
     struct SumFold;
     impl FoldOps<(), i32, i32> for SumFold {
-        fn init(&self, _: &()) -> i32 { 0 }
-        fn accumulate(&self, h: &mut i32, r: &i32) { *h += r; }
-        fn finalize(&self, h: &i32) -> i32 { *h }
+        fn init(&self, _: &()) -> i32 {
+            0
+        }
+        fn accumulate(&self, h: &mut i32, r: &i32) {
+            *h += r;
+        }
+        fn finalize(&self, h: &i32) -> i32 {
+            *h
+        }
     }
 
     #[test]
     fn deliver_then_total() {
         let c = FoldChain::new(0i32);
         let s = c.append_slot();
-        assert_eq!(c.deliver_and_sweep(s, 42, &SumFold), None); // total unknown
-        assert_eq!(c.set_total_and_sweep(&SumFold), Some(42));  // set_total is last event
+        assert_eq!(
+            c.deliver_and_sweep(s, 42, &SumFold),
+            None
+        ); // total unknown
+        assert_eq!(
+            c.set_total_and_sweep(&SumFold),
+            Some(42)
+        ); // set_total is last event
     }
 
     #[test]
     fn total_then_deliver() {
         let c = FoldChain::new(0i32);
         let s = c.append_slot();
-        assert_eq!(c.set_total_and_sweep(&SumFold), None);      // slot not filled
-        assert_eq!(c.deliver_and_sweep(s, 42, &SumFold), Some(42)); // deliver is last event
+        assert_eq!(c.set_total_and_sweep(&SumFold), None); // slot not filled
+        assert_eq!(
+            c.deliver_and_sweep(s, 42, &SumFold),
+            Some(42)
+        ); // deliver is last event
     }
 
     #[test]
@@ -392,7 +466,10 @@ mod tests {
         c.set_total_and_sweep(&SumFold);
         c.deliver_and_sweep(s0, 10, &SumFold);
         c.deliver_and_sweep(s1, 20, &SumFold);
-        assert_eq!(c.deliver_and_sweep(s2, 30, &SumFold), Some(60));
+        assert_eq!(
+            c.deliver_and_sweep(s2, 30, &SumFold),
+            Some(60)
+        );
     }
 
     #[test]
@@ -404,7 +481,10 @@ mod tests {
         c.set_total_and_sweep(&SumFold);
         c.deliver_and_sweep(s2, 30, &SumFold);
         c.deliver_and_sweep(s1, 20, &SumFold);
-        assert_eq!(c.deliver_and_sweep(s0, 10, &SumFold), Some(60));
+        assert_eq!(
+            c.deliver_and_sweep(s0, 10, &SumFold),
+            Some(60)
+        );
     }
 
     #[test]
@@ -415,7 +495,10 @@ mod tests {
         c.deliver_and_sweep(s0, 10, &SumFold);
         c.deliver_and_sweep(s1, 20, &SumFold);
         assert!(!c.is_done());
-        assert_eq!(c.set_total_and_sweep(&SumFold), Some(30));
+        assert_eq!(
+            c.set_total_and_sweep(&SumFold),
+            Some(30)
+        );
     }
 
     #[test]
@@ -452,7 +535,11 @@ mod tests {
             let r2 = t.join().unwrap();
 
             let result = r1.or(r2);
-            assert_eq!(result, Some(30), "exactly one delivery must finalize");
+            assert_eq!(
+                result,
+                Some(30),
+                "exactly one delivery must finalize"
+            );
         }
     }
 
@@ -461,7 +548,10 @@ mod tests {
         let c = FoldChain::new(0i32);
         let s = c.append_slot();
         c.set_total_and_sweep(&SumFold);
-        assert_eq!(c.deliver_and_sweep(s, 42, &SumFold), Some(42));
+        assert_eq!(
+            c.deliver_and_sweep(s, 42, &SumFold),
+            Some(42)
+        );
         assert!(c.is_done());
         assert_eq!(c.try_sweep::<()>(&SumFold), None);
     }

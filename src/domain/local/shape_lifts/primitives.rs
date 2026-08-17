@@ -4,45 +4,59 @@
 
 use std::rc::Rc;
 
-use crate::domain::local::{Fold, InitFn, AccFn, FinFn};
-use crate::domain::local::edgy::Edgy;
 use crate::domain::Local;
+use crate::domain::local::edgy::Edgy;
+use crate::domain::local::{AccFn, FinFn, Fold, InitFn};
 use crate::ops::lift::capability::ShapeCapable;
 use crate::ops::lift::shape::ShapeLift;
 
 impl Local {
-    pub(crate) fn identity_init_mapper<N, H>()
-        -> impl Fn(InitFn<N, H>) -> InitFn<N, H> + Clone + 'static
-    where N: 'static, H: 'static,
-    { |init| init }
+    pub(crate) fn identity_init_mapper<N, H>() -> impl Fn(InitFn<N, H>) -> InitFn<N, H> + Clone + 'static
+    where
+        N: 'static,
+        H: 'static,
+    {
+        |init| init
+    }
 
-    pub(crate) fn identity_acc_mapper<H, R>()
-        -> impl Fn(AccFn<H, R>) -> AccFn<H, R> + Clone + 'static
-    where H: 'static, R: 'static,
-    { |acc| acc }
+    pub(crate) fn identity_acc_mapper<H, R>() -> impl Fn(AccFn<H, R>) -> AccFn<H, R> + Clone + 'static
+    where
+        H: 'static,
+        R: 'static,
+    {
+        |acc| acc
+    }
 
-    pub(crate) fn identity_fin_mapper<H, R>()
-        -> impl Fn(FinFn<H, R>) -> FinFn<H, R> + Clone + 'static
-    where H: 'static, R: 'static,
-    { |fin| fin }
+    pub(crate) fn identity_fin_mapper<H, R>() -> impl Fn(FinFn<H, R>) -> FinFn<H, R> + Clone + 'static
+    where
+        H: 'static,
+        R: 'static,
+    {
+        |fin| fin
+    }
 }
 
 impl Local {
     pub fn phases_lift<N, H, R, NewH, NewR, MI, MA, MF>(
-        mi: MI, ma: MA, mf: MF,
+        mi: MI,
+        ma: MA,
+        mf: MF,
     ) -> ShapeLift<Local, N, H, R, N, NewH, NewR>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
-        NewH: Clone + 'static, NewR: Clone + 'static,
-        MI: Fn(InitFn<N, H>) -> InitFn<N, NewH>  + 'static,
-        MA: Fn(AccFn<H, R>)  -> AccFn<NewH, NewR> + 'static,
-        MF: Fn(FinFn<H, R>)  -> FinFn<NewH, NewR> + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
+        NewH: Clone + 'static,
+        NewR: Clone + 'static,
+        MI: Fn(InitFn<N, H>) -> InitFn<N, NewH> + 'static,
+        MA: Fn(AccFn<H, R>) -> AccFn<NewH, NewR> + 'static,
+        MF: Fn(FinFn<H, R>) -> FinFn<NewH, NewR> + 'static,
     {
         let mi = Rc::new(mi);
         let ma = Rc::new(ma);
         let mf = Rc::new(mf);
-        let fold_xform: <Local as ShapeCapable<N>>::FoldXform<H, R, N, NewH, NewR> =
-            Rc::new(move |f: Fold<N, H, R>| -> Fold<N, NewH, NewR> {
+        let fold_xform: <Local as ShapeCapable<N>>::FoldXform<H, R, N, NewH, NewR> = Rc::new(
+            move |f: Fold<N, H, R>| -> Fold<N, NewH, NewR> {
                 let mi = mi.clone();
                 let ma = ma.clone();
                 let mf = mf.clone();
@@ -50,10 +64,11 @@ impl Local {
                 <Fold<N, H, R> as FoldTransformsByRef<N, H, R>>::map_phases::<N, NewH, NewR, _, _, _>(
                     &f,
                     move |init| (mi)(init),
-                    move |acc|  (ma)(acc),
-                    move |fin|  (mf)(fin),
+                    move |acc| (ma)(acc),
+                    move |fin| (mf)(fin),
                 )
-            });
+            },
+        );
         ShapeLift::new(
             <Local as ShapeCapable<N>>::identity_treeish_xform(),
             fold_xform,
@@ -64,7 +79,9 @@ impl Local {
 impl Local {
     pub fn treeish_lift<N, H, R, MT>(mt: MT) -> ShapeLift<Local, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         MT: Fn(Edgy<N, N>) -> Edgy<N, N> + 'static,
     {
         let mt = Rc::new(mt);
@@ -80,18 +97,17 @@ impl Local {
 }
 
 impl Local {
-    pub fn n_lift<N, H, R, N2, BT, FC>(
-        build_treeish: BT,
-        fold_contra:   FC,
-    ) -> ShapeLift<Local, N, H, R, N2, H, R>
+    pub fn n_lift<N, H, R, N2, BT, FC>(build_treeish: BT, fold_contra: FC) -> ShapeLift<Local, N, H, R, N2, H, R>
     where
-        N:  Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         N2: Clone + 'static,
         BT: Fn(&Edgy<N, N>) -> Edgy<N2, N2> + 'static,
         FC: Fn(&N2) -> N + 'static,
     {
         let treeish_xform: <Local as ShapeCapable<N>>::TreeishXform<N2> = Rc::new(build_treeish);
-        let fold_xform:    <Local as ShapeCapable<N>>::FoldXform<H, R, N2, H, R> = {
+        let fold_xform: <Local as ShapeCapable<N>>::FoldXform<H, R, N2, H, R> = {
             let fc = Rc::new(fold_contra);
             Rc::new(move |f: Fold<N, H, R>| {
                 let fc = fc.clone();

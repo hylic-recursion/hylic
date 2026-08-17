@@ -3,29 +3,35 @@
 pub(crate) mod view;
 pub(crate) mod worker;
 
-use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, AtomicU32};
-use crate::ops::{FoldOps, TreeOps};
-use super::cps::cont::{Cont, RootCell, ChainNode};
-use super::Spec;
 use self::view::FoldView;
-use super::cps::walk::{WalkCtx, walk_cps, execute_task};
-use self::worker::{WorkerCtx, FoldState, worker_entry};
-use super::policy::FunnelPolicy;
-use super::policy::queue::{WorkStealing, TaskOps};
-use super::policy::wake::WakeStrategy;
-use super::pool::{PoolState, Job, dispatch};
+use self::worker::{FoldState, WorkerCtx, worker_entry};
+use super::Spec;
+use super::cps::cont::{ChainNode, Cont, RootCell};
+use super::cps::walk::{WalkCtx, execute_task, walk_cps};
 use super::infra::arena::Arena;
 use super::infra::cont_arena::ContArena;
+use super::policy::FunnelPolicy;
+use super::policy::queue::{TaskOps, WorkStealing};
+use super::policy::wake::WakeStrategy;
+use super::pool::{Job, PoolState, dispatch};
+use crate::ops::{FoldOps, TreeOps};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 
 // ANCHOR: run_fold
 pub(crate) fn run_fold<N, H, R, F, G, P: FunnelPolicy>(
-    fold: &F, graph: &G, root: &N,
-    pool_state: &PoolState, spec: &Spec<P>,
+    fold: &F,
+    graph: &G,
+    root: &N,
+    pool_state: &PoolState,
+    spec: &Spec<P>,
 ) -> R
 where
-    F: FoldOps<N, H, R> + 'static, G: TreeOps<N> + 'static,
-    N: Clone + Send + 'static, H: 'static, R: Send + 'static,
+    F: FoldOps<N, H, R> + 'static,
+    G: TreeOps<N> + 'static,
+    N: Clone + Send + 'static,
+    H: 'static,
+    R: Send + 'static,
 {
     let store = P::Queue::create_store(&spec.queue, pool_state.n_threads);
     let chain_arena = Arena::<ChainNode<H, R>>::new();
@@ -62,9 +68,17 @@ where
         let caller_idx = view.n_workers;
         let handle = P::Queue::handle(&store, caller_idx);
         let wake_state = Cell::new(P::Wake::init_state(&spec.wake));
-        let wctx = WorkerCtx::<N, H, R, F, G, P> { ctx: &ctx, handle, wake_state };
+        let wctx = WorkerCtx::<N, H, R, F, G, P> {
+            ctx: &ctx,
+            handle,
+            wake_state,
+        };
 
-        walk_cps(&wctx, root.clone(), Cont::Root(&root_cell as *const RootCell<R>));
+        walk_cps(
+            &wctx,
+            root.clone(),
+            Cont::Root(&root_cell as *const RootCell<R>),
+        );
 
         let mut spins = 0u64;
         while !root_cell.is_done() {
@@ -74,7 +88,10 @@ where
             } else {
                 spins += 1;
                 if spins > 10_000_000 {
-                    panic!("run_fold hung: root_done={}", root_cell.is_done());
+                    panic!(
+                        "run_fold hung: root_done={}",
+                        root_cell.is_done()
+                    );
                 }
                 std::hint::spin_loop();
             }

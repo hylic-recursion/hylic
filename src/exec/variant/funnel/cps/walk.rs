@@ -7,16 +7,16 @@
 //! Generic over P: FunnelPolicy — queue, accumulation, and wake strategies
 //! are all resolved at monomorphization time.
 
-use std::sync::atomic::Ordering;
-use crate::ops::{FoldOps, TreeOps};
-use super::cont::{FunnelTask, Cont, ChainNode};
 use super::super::dispatch::view::FoldView;
 use super::super::dispatch::worker::WorkerCtx;
+use super::super::infra::arena::Arena;
+use super::super::infra::cont_arena::ContArena;
 use super::super::policy::FunnelPolicy;
 use super::super::policy::accumulate::AccumulateStrategy;
 use super::chain::SlotRef;
-use super::super::infra::arena::Arena;
-use super::super::infra::cont_arena::ContArena;
+use super::cont::{ChainNode, Cont, FunnelTask};
+use crate::ops::{FoldOps, TreeOps};
+use std::sync::atomic::Ordering;
 
 // ── Shared immutable context (created once, passed by &ref) ──
 // All references. No raw pointers. Lifetime 'a = run_fold's stack frame.
@@ -37,11 +37,21 @@ unsafe impl<F: Sync, G: Sync, H, R: Send, P: FunnelPolicy> Send for WalkCtx<'_, 
 unsafe impl<F: Sync, G: Sync, H, R: Send, P: FunnelPolicy> Sync for WalkCtx<'_, F, G, H, R, P> {}
 
 impl<'a, F, G, H, R, P: FunnelPolicy> WalkCtx<'a, F, G, H, R, P> {
-    pub(crate) fn fold_ref(&self) -> &'a F { self.fold }
-    pub(crate) fn graph_ref(&self) -> &'a G { self.graph }
-    pub(crate) fn view_ref(&self) -> &'a FoldView<'a> { self.view }
-    pub(crate) fn chain_arena(&self) -> &'a Arena<ChainNode<H, R>> { self.chain_arena }
-    pub(crate) fn cont_arena(&self) -> &'a ContArena<Cont<H, R>> { self.cont_arena }
+    pub(crate) fn fold_ref(&self) -> &'a F {
+        self.fold
+    }
+    pub(crate) fn graph_ref(&self) -> &'a G {
+        self.graph
+    }
+    pub(crate) fn view_ref(&self) -> &'a FoldView<'a> {
+        self.view
+    }
+    pub(crate) fn chain_arena(&self) -> &'a Arena<ChainNode<H, R>> {
+        self.chain_arena
+    }
+    pub(crate) fn cont_arena(&self) -> &'a ContArena<Cont<H, R>> {
+        self.cont_arena
+    }
 }
 
 // ANCHOR: fire_cont
@@ -68,7 +78,10 @@ pub(crate) fn fire_cont<N, H, R, F, G, P: FunnelPolicy>(
                 view.event().notify_all();
                 return;
             }
-            Cont::Direct { mut heap, parent_idx } => {
+            Cont::Direct {
+                mut heap,
+                parent_idx,
+            } => {
                 let fold = ctx.fold_ref();
                 fold.accumulate(&mut heap, &result);
                 result = fold.finalize(&heap);
@@ -78,7 +91,10 @@ pub(crate) fn fire_cont<N, H, R, F, G, P: FunnelPolicy>(
                 // sole reader.
                 cont = unsafe { ctx.cont_arena().take(parent_idx) };
             }
-            Cont::Slot { node: node_idx, slot } => {
+            Cont::Slot {
+                node: node_idx,
+                slot,
+            } => {
                 let arena = ctx.chain_arena();
                 // SAFETY: node_idx came from chain_arena.alloc in
                 // walk_cps and outlives every Cont::Slot that holds it
@@ -132,12 +148,15 @@ pub(crate) fn walk_cps<N, H, R, F, G, P: FunnelPolicy>(
                 first_child = Some(child.clone());
             } else {
                 if child_count == 2 {
-                    let cn = ChainNode::new(heap_opt.take().unwrap(), cont_opt.take().unwrap());
+                    let cn = ChainNode::new(
+                        heap_opt.take().unwrap(),
+                        cont_opt.take().unwrap(),
+                    );
                     let idx = chain_arena.alloc(cn);
                     // SAFETY: idx was just returned by chain_arena.alloc
-                // (or a prior iteration within this visit closure) and
-                // the arena lives for the pool duration.
-                let node_ref = unsafe { chain_arena.get(idx) };
+                    // (or a prior iteration within this visit closure) and
+                    // the arena lives for the pool duration.
+                    let node_ref = unsafe { chain_arena.get(idx) };
                     node_ref.chain.append_slot();
                     chain_idx = Some(idx);
                 }
@@ -183,7 +202,10 @@ pub(crate) fn walk_cps<N, H, R, F, G, P: FunnelPolicy>(
                 }
                 let child = first_child.unwrap();
                 node = child;
-                cont = Cont::Slot { node: idx, slot: SlotRef(0) };
+                cont = Cont::Slot {
+                    node: idx,
+                    slot: SlotRef(0),
+                };
             }
         }
     }

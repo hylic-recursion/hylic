@@ -1,17 +1,22 @@
-
 #![allow(missing_docs)] // module-level: public items are per-domain/per-policy mirrors of documented primitives
 use std::{fmt::Display, sync::Arc};
 
 use derive_more::Display;
 
-use crate::prelude::vec_fold::{vec_fold, VecHeap, VecFold};
 use super::utils::push_indent;
+use crate::prelude::vec_fold::{VecFold, VecHeap, vec_fold};
 
 pub type FormatFn<N> = Box<dyn Fn(&N) -> String + Send + Sync>;
 
 /// Spec, leads to fold
 #[derive(Clone, Display)]
-#[display("TreeFormatCfg{{sep={},l/r={}{},indent={}}}", separator, join_left_str, join_right_str, indent)]
+#[display(
+    "TreeFormatCfg{{sep={},l/r={}{},indent={}}}",
+    separator,
+    join_left_str,
+    join_right_str,
+    indent
+)]
 pub struct TreeFormatCfg<N> {
     pub format_n: Arc<dyn Fn(&N) -> String + Send + Sync>,
     pub separator: String,
@@ -22,7 +27,6 @@ pub struct TreeFormatCfg<N> {
 
 /// Formatting impl
 impl<N> TreeFormatCfg<N> {
-
     pub fn format(&self, node: &N, childstrings: &[String]) -> String {
         let processed_childstrings = childstrings.join(&self.separator);
         let mut result = String::new();
@@ -46,30 +50,30 @@ impl<N> TreeFormatCfg<N> {
 }
 
 /// Mapping functions on format
-impl <N> TreeFormatCfg<N> {
-
+impl<N> TreeFormatCfg<N> {
     pub fn map_format_n<F>(&self, f: F) -> Self
     where
         N: 'static,
         F: FnOnce(FormatFn<N>) -> FormatFn<N> + 'static,
     {
         let original_format_n = self.format_n.clone();
-        TreeFormatCfg{
-            format_n: Arc::from(f(Box::new(move |n: &N| (original_format_n)(n)))),
+        TreeFormatCfg {
+            format_n: Arc::from(f(Box::new(move |n: &N| {
+                (original_format_n)(n)
+            }))),
             separator: self.separator.clone(),
             join_left_str: self.join_left_str.clone(),
             join_right_str: self.join_right_str.clone(),
             indent: self.indent.clone(),
         }
     }
-
-
-
 }
 
 // implement the fold finalize on the structure
-impl <N> TreeFormatCfg<N> where
-N: Clone + 'static {
+impl<N> TreeFormatCfg<N>
+where
+    N: Clone + 'static,
+{
     pub fn new(
         format_n: impl Fn(&N) -> String + Send + Sync + 'static,
         separator: &str,
@@ -86,49 +90,25 @@ N: Clone + 'static {
         }
     }
 
-    pub fn default_oneline(
-        format_n: impl Fn(&N) -> String + Send + Sync + 'static,
-    ) -> Self {
-        TreeFormatCfg::new(
-            format_n,
-            ", ",
-            "[",
-            "]",
-            "",
-        )
+    pub fn default_oneline(format_n: impl Fn(&N) -> String + Send + Sync + 'static) -> Self {
+        TreeFormatCfg::new(format_n, ", ", "[", "]", "")
     }
 
-    pub fn default_multiline(
-        format_n: impl Fn(&N) -> String + Send + Sync + 'static,
-    ) -> Self {
-        TreeFormatCfg::new(
-            format_n,
-            ",\n",
-            "[\n",
-            "\n]",
-            "  ",
-        )
+    pub fn default_multiline(format_n: impl Fn(&N) -> String + Send + Sync + 'static) -> Self {
+        TreeFormatCfg::new(format_n, ",\n", "[\n", "\n]", "  ")
     }
 
-    pub fn make_fold(
-        &self,
-    ) -> VecFold<N, String> {
+    pub fn make_fold(&self) -> VecFold<N, String> {
         let selfclone = self.clone();
-        vec_fold(
-            move |heap: &VecHeap<N, String>| {
-                selfclone.format(&heap.node, &heap.childresults)
-            },
-        )
+        vec_fold(move |heap: &VecHeap<N, String>| selfclone.format(&heap.node, &heap.childresults))
     }
 }
 
-impl <N> Default for TreeFormatCfg<N> where
-N: Display + Clone + 'static
+impl<N> Default for TreeFormatCfg<N>
+where
+    N: Display + Clone + 'static,
 {
-    fn default() -> Self
-    {
+    fn default() -> Self {
         TreeFormatCfg::default_multiline(|n: &N| n.to_string())
     }
 }
-
-

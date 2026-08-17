@@ -25,17 +25,23 @@ fn local_fold_wrap_init_accepts_non_send_capture() {
 
     // wrap_init's wrapper captures counter. Works on Local.
     let counter_for_wrap = counter.clone();
-    let wrapped = base.wrap_init(move |n: &u64, orig: &dyn Fn(&u64) -> u64| {
-        *counter_for_wrap.borrow_mut() += 1;
-        orig(n)
-    });
+    let wrapped = base.wrap_init(
+        move |n: &u64, orig: &dyn Fn(&u64) -> u64| {
+            *counter_for_wrap.borrow_mut() += 1;
+            orig(n)
+        },
+    );
 
     // Drive it manually (no pipeline, no executor — just Fold-level check).
     let h0 = wrapped.init(&5);
     let h1 = wrapped.init(&10);
     assert_eq!(h0, 5);
     assert_eq!(h1, 10);
-    assert_eq!(*counter.borrow(), 2, "wrapper fired twice");
+    assert_eq!(
+        *counter.borrow(),
+        2,
+        "wrapper fired twice"
+    );
 }
 
 #[test]
@@ -77,11 +83,13 @@ fn owned_fold_wrap_finalize_with_non_send_state_moves_in() {
     );
 
     let trace_for_wrap = trace.clone();
-    let wrapped = base.wrap_finalize(move |h: &u64, orig: &dyn Fn(&u64) -> u64| {
-        let r = orig(h);
-        trace_for_wrap.borrow_mut().push(r);
-        r
-    });
+    let wrapped = base.wrap_finalize(
+        move |h: &u64, orig: &dyn Fn(&u64) -> u64| {
+            let r = orig(h);
+            trace_for_wrap.borrow_mut().push(r);
+            r
+        },
+    );
 
     let h = wrapped.init(&7);
     let r = wrapped.finalize(&h);
@@ -133,17 +141,22 @@ fn local_fold_full_pipeline_non_send_captures() {
     });
 
     let v2 = visits.clone();
-    let wrapped_fin = wrapped_init.wrap_finalize(move |h: &u64, orig: &dyn Fn(&u64) -> u64| {
-        let r = orig(h);
-        v2.borrow_mut().push(r * 100);
-        r
-    });
+    let wrapped_fin = wrapped_init.wrap_finalize(
+        move |h: &u64, orig: &dyn Fn(&u64) -> u64| {
+            let r = orig(h);
+            v2.borrow_mut().push(r * 100);
+            r
+        },
+    );
 
     let h = wrapped_fin.init(&3);
     let r = wrapped_fin.finalize(&h);
-    assert_eq!(h, 13);  // 3 + 10 via wrap_init
-    assert_eq!(r, 13);  // identity finalize + side effect
-    assert_eq!(visits.borrow().as_slice(), &[3u64, 1300]);
+    assert_eq!(h, 13); // 3 + 10 via wrap_init
+    assert_eq!(r, 13); // identity finalize + side effect
+    assert_eq!(
+        visits.borrow().as_slice(),
+        &[3u64, 1300]
+    );
 }
 
 #[test]
@@ -155,7 +168,8 @@ fn local_fold_transforms_byref_trait_object_imported() {
     use std::rc::Rc;
 
     fn generic_wrap<F>(f: F) -> F
-    where F: FoldTransformsByRef<u64, u64, u64>,
+    where
+        F: FoldTransformsByRef<u64, u64, u64>,
     {
         f
     }

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::domain::Shared;
-use crate::domain::shared::fold::{InitFn, AccFn, FinFn};
+use crate::domain::shared::fold::{AccFn, FinFn, InitFn};
 use crate::ops::lift::shape::ShapeLift;
 
 // ── wrap_init / wrap_accumulate / wrap_finalize — compose-with-old ─────
@@ -15,7 +15,9 @@ impl Shared {
     // ANCHOR: shared_wrap_init_lift_body
     pub fn wrap_init_lift<N, H, R, W>(wrapper: W) -> ShapeLift<Shared, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         W: Fn(&N, &dyn Fn(&N) -> H) -> H + Send + Sync + 'static,
     {
         let w = Arc::new(wrapper);
@@ -34,7 +36,9 @@ impl Shared {
 
     pub fn wrap_accumulate_lift<N, H, R, W>(wrapper: W) -> ShapeLift<Shared, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         W: Fn(&mut H, &R, &dyn Fn(&mut H, &R)) + Send + Sync + 'static,
     {
         let w = Arc::new(wrapper);
@@ -51,7 +55,9 @@ impl Shared {
 
     pub fn wrap_finalize_lift<N, H, R, W>(wrapper: W) -> ShapeLift<Shared, N, H, R, N, H, R>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         W: Fn(&H, &dyn Fn(&H) -> R) -> R + Send + Sync + 'static,
     {
         let w = Arc::new(wrapper);
@@ -70,10 +76,11 @@ impl Shared {
 // ── zipmap / map_r — R-axis changes ────────────────────────────────────
 
 impl Shared {
-    pub fn zipmap_lift<N, H, R, Extra, M>(mapper: M)
-        -> ShapeLift<Shared, N, H, R, N, H, (R, Extra)>
+    pub fn zipmap_lift<N, H, R, Extra, M>(mapper: M) -> ShapeLift<Shared, N, H, R, N, H, (R, Extra)>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         Extra: Clone + 'static,
         M: Fn(&R) -> Extra + Send + Sync + 'static,
     {
@@ -81,21 +88,25 @@ impl Shared {
         // New accumulate: given the new R = (R, Extra), delegate to
         // the old accumulate with the R component.
         let ma = {
-            Arc::new(move |old: AccFn<H, R>| -> AccFn<H, (R, Extra)> {
-                Arc::new(move |h: &mut H, r: &(R, Extra)| old(h, &r.0))
-            })
+            Arc::new(
+                move |old: AccFn<H, R>| -> AccFn<H, (R, Extra)> {
+                    Arc::new(move |h: &mut H, r: &(R, Extra)| old(h, &r.0))
+                },
+            )
         };
         // New finalize: pair (R, Extra).
         let mf = {
             let m = m.clone();
-            Arc::new(move |old: FinFn<H, R>| -> FinFn<H, (R, Extra)> {
-                let m = m.clone();
-                Arc::new(move |h: &H| {
-                    let r = old(h);
-                    let extra = m(&r);
-                    (r, extra)
-                })
-            })
+            Arc::new(
+                move |old: FinFn<H, R>| -> FinFn<H, (R, Extra)> {
+                    let m = m.clone();
+                    Arc::new(move |h: &H| {
+                        let r = old(h);
+                        let extra = m(&r);
+                        (r, extra)
+                    })
+                },
+            )
         };
         Shared::phases_lift::<N, H, R, H, (R, Extra), _, _, _>(
             Shared::identity_init_mapper::<N, H>(),
@@ -104,10 +115,11 @@ impl Shared {
         )
     }
 
-    pub fn map_r_bi_lift<N, H, R, RNew, Fwd, Bwd>(forward: Fwd, backward: Bwd)
-        -> ShapeLift<Shared, N, H, R, N, H, RNew>
+    pub fn map_r_bi_lift<N, H, R, RNew, Fwd, Bwd>(forward: Fwd, backward: Bwd) -> ShapeLift<Shared, N, H, R, N, H, RNew>
     where
-        N: Clone + 'static, H: Clone + 'static, R: Clone + 'static,
+        N: Clone + 'static,
+        H: Clone + 'static,
+        R: Clone + 'static,
         RNew: Clone + 'static,
         Fwd: Fn(&R) -> RNew + Send + Sync + 'static,
         Bwd: Fn(&RNew) -> R + Send + Sync + 'static,
@@ -116,17 +128,21 @@ impl Shared {
         let bwd = Arc::new(backward);
         let ma = {
             let bwd = bwd.clone();
-            Arc::new(move |old: AccFn<H, R>| -> AccFn<H, RNew> {
-                let bwd = bwd.clone();
-                Arc::new(move |h: &mut H, r: &RNew| old(h, &bwd(r)))
-            })
+            Arc::new(
+                move |old: AccFn<H, R>| -> AccFn<H, RNew> {
+                    let bwd = bwd.clone();
+                    Arc::new(move |h: &mut H, r: &RNew| old(h, &bwd(r)))
+                },
+            )
         };
         let mf = {
             let fwd = fwd.clone();
-            Arc::new(move |old: FinFn<H, R>| -> FinFn<H, RNew> {
-                let fwd = fwd.clone();
-                Arc::new(move |h: &H| fwd(&old(h)))
-            })
+            Arc::new(
+                move |old: FinFn<H, R>| -> FinFn<H, RNew> {
+                    let fwd = fwd.clone();
+                    Arc::new(move |h: &H| fwd(&old(h)))
+                },
+            )
         };
         Shared::phases_lift::<N, H, R, H, RNew, _, _, _>(
             Shared::identity_init_mapper::<N, H>(),

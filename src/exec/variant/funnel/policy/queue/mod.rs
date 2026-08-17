@@ -29,18 +29,19 @@ pub trait WorkStealing: 'static {
     type Spec: Copy + Default + Send + Sync;
     type Store<N: Send + 'static, H: 'static, R: Send + 'static>: Send + Sync;
     type Handle<'a, N: Send + 'static, H: 'static, R: Send + 'static>: TaskOps<N, H, R>
-    where Self: 'a;
+    where
+        Self: 'a;
 
     fn create_store<N: Send + 'static, H: 'static, R: Send + 'static>(
-        spec: &Self::Spec, n_workers: usize,
+        spec: &Self::Spec,
+        n_workers: usize,
     ) -> Self::Store<N, H, R>;
 
-    fn reset_store<N: Send + 'static, H: 'static, R: Send + 'static>(
-        store: &mut Self::Store<N, H, R>,
-    );
+    fn reset_store<N: Send + 'static, H: 'static, R: Send + 'static>(store: &mut Self::Store<N, H, R>);
 
     fn handle<'a, N: Send + 'static, H: 'static, R: Send + 'static>(
-        store: &'a Self::Store<N, H, R>, worker_idx: usize,
+        store: &'a Self::Store<N, H, R>,
+        worker_idx: usize,
     ) -> Self::Handle<'a, N, H, R>;
 }
 // ANCHOR_END: work_stealing_trait

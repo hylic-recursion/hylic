@@ -7,11 +7,11 @@
 //! body. The helpers pin Self = Shared, so the GAT reduces in their
 //! scope.
 
-use std::sync::Arc;
-use crate::domain::{Domain, Shared};
 use crate::domain::shared::fold::Fold;
+use crate::domain::{Domain, Shared};
 use crate::graph::Edgy;
 use crate::ops::lift::capability::ShapeCapable;
+use std::sync::Arc;
 
 // ── Helpers: pin Self = Shared so the GAT reduces ────────
 
@@ -21,9 +21,7 @@ fn shared_grow<Seed: 'static, NOut: 'static>(
     closure
 }
 
-fn shared_graph<NodeT: 'static>(
-    edgy: Edgy<NodeT, NodeT>,
-) -> <Shared as Domain<NodeT>>::Graph<NodeT> {
+fn shared_graph<NodeT: 'static>(edgy: Edgy<NodeT, NodeT>) -> <Shared as Domain<NodeT>>::Graph<NodeT> {
     edgy
 }
 
@@ -36,25 +34,28 @@ fn shared_fold<NodeT: 'static, H: 'static, R: 'static>(
 // ── Impl ─────────────────────────────────────────────────
 
 impl<N: 'static> ShapeCapable<N> for Shared {
-    type GrowXform<N2: 'static> =
-        Arc<dyn Fn(&N) -> N2 + Send + Sync>;
+    type GrowXform<N2: 'static> = Arc<dyn Fn(&N) -> N2 + Send + Sync>;
 
-    type TreeishXform<N2: 'static> =
-        Arc<dyn Fn(&Edgy<N, N>) -> Edgy<N2, N2> + Send + Sync>;
+    type TreeishXform<N2: 'static> = Arc<dyn Fn(&Edgy<N, N>) -> Edgy<N2, N2> + Send + Sync>;
 
-    type FoldXform<H, R, N2, H2, R2> =
-        Arc<dyn Fn(Fold<N, H, R>) -> Fold<N2, H2, R2> + Send + Sync>
-        where H: 'static, R: 'static, N2: 'static, H2: 'static, R2: 'static;
+    type FoldXform<H, R, N2, H2, R2>
+        = Arc<dyn Fn(Fold<N, H, R>) -> Fold<N2, H2, R2> + Send + Sync>
+    where
+        H: 'static,
+        R: 'static,
+        N2: 'static,
+        H2: 'static,
+        R2: 'static;
 
     fn apply_grow_xform<Seed: 'static, N2: 'static>(
         t: &Self::GrowXform<N2>,
         g: <Self as Domain<N>>::Grow<Seed, N>,
     ) -> <Self as Domain<N2>>::Grow<Seed, N2>
-    where Self: Domain<N2>,
+    where
+        Self: Domain<N2>,
     {
         let t = t.clone();
-        let inner: Arc<dyn Fn(&Seed) -> N2 + Send + Sync> =
-            Arc::new(move |s: &Seed| t(&g(s)));
+        let inner: Arc<dyn Fn(&Seed) -> N2 + Send + Sync> = Arc::new(move |s: &Seed| t(&g(s)));
         shared_grow::<Seed, N2>(inner)
     }
 
@@ -62,7 +63,8 @@ impl<N: 'static> ShapeCapable<N> for Shared {
         t: &Self::TreeishXform<N2>,
         g: <Self as Domain<N>>::Graph<N>,
     ) -> <Self as Domain<N2>>::Graph<N2>
-    where Self: Domain<N2>,
+    where
+        Self: Domain<N2>,
     {
         let new_edgy: Edgy<N2, N2> = t(&g);
         shared_graph::<N2>(new_edgy)
@@ -72,21 +74,28 @@ impl<N: 'static> ShapeCapable<N> for Shared {
         t: &Self::FoldXform<H, R, N2, H2, R2>,
         f: <Self as Domain<N>>::Fold<H, R>,
     ) -> <Self as Domain<N2>>::Fold<H2, R2>
-    where Self: Domain<N2>,
-          H: 'static, R: 'static, N2: 'static, H2: 'static, R2: 'static,
+    where
+        Self: Domain<N2>,
+        H: 'static,
+        R: 'static,
+        N2: 'static,
+        H2: 'static,
+        R2: 'static,
     {
         let new_fold: Fold<N2, H2, R2> = t(f);
         shared_fold::<N2, H2, R2>(new_fold)
     }
 
     fn identity_grow_xform() -> Self::GrowXform<N>
-    where N: Clone,
+    where
+        N: Clone,
     {
         Arc::new(|n: &N| n.clone())
     }
 
     fn identity_treeish_xform() -> Self::TreeishXform<N>
-    where N: Clone,
+    where
+        N: Clone,
     {
         Arc::new(|g: &Edgy<N, N>| g.clone())
     }
@@ -96,10 +105,11 @@ impl<N: 'static> ShapeCapable<N> for Shared {
     }
 
     fn fuse_grow_with_seeds<Seed>(
-        grow:  <Self as Domain<N>>::Grow<Seed, N>,
+        grow: <Self as Domain<N>>::Grow<Seed, N>,
         seeds: <Self as Domain<N>>::Graph<Seed>,
     ) -> <Self as Domain<N>>::Graph<N>
-    where Seed: Clone + 'static,
+    where
+        Seed: Clone + 'static,
     {
         let fused: Edgy<N, N> = seeds.map(move |s: &Seed| grow(s));
         shared_graph::<N>(fused)

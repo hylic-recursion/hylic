@@ -42,7 +42,9 @@ impl<T> Slot<T> {
         // SAFETY: caller owns this position exclusively; the slot was
         // EMPTY (the write() contract) so no prior value needs dropping.
         // Release store on `state` publishes the write to observers.
-        unsafe { (*self.value.get()).write(value); }
+        unsafe {
+            (*self.value.get()).write(value);
+        }
         self.state.store(AVAILABLE, Ordering::Release);
     }
 
@@ -50,7 +52,12 @@ impl<T> Slot<T> {
     /// If won, caller has exclusive right to read the value.
     pub fn try_steal(&self) -> bool {
         self.state
-            .compare_exchange(AVAILABLE, STOLEN, Ordering::AcqRel, Ordering::Relaxed)
+            .compare_exchange(
+                AVAILABLE,
+                STOLEN,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
             .is_ok()
     }
 
@@ -59,7 +66,12 @@ impl<T> Slot<T> {
     #[allow(dead_code)]
     pub fn try_reclaim(&self) -> bool {
         self.state
-            .compare_exchange(AVAILABLE, RECLAIMED, Ordering::AcqRel, Ordering::Relaxed)
+            .compare_exchange(
+                AVAILABLE,
+                RECLAIMED,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
             .is_ok()
     }
 
@@ -94,7 +106,9 @@ impl<T> Drop for Slot<T> {
         if s == AVAILABLE || s == RECLAIMED {
             // SAFETY: &mut self from Drop; both states mean the slot
             // contains an initialized value that was never moved out.
-            unsafe { (*self.value.get()).assume_init_drop(); }
+            unsafe {
+                (*self.value.get()).assume_init_drop();
+            }
         }
     }
 }
@@ -110,7 +124,9 @@ mod tests {
     #[test]
     fn write_steal_read() {
         let slot = Slot::new();
-        unsafe { slot.write(42); }
+        unsafe {
+            slot.write(42);
+        }
         assert!(slot.try_steal());
         assert_eq!(unsafe { slot.read() }, 42);
     }
@@ -118,7 +134,9 @@ mod tests {
     #[test]
     fn write_reclaim() {
         let slot = Slot::new();
-        unsafe { slot.write(99); }
+        unsafe {
+            slot.write(99);
+        }
         assert!(slot.try_reclaim());
         // Value is in the slot but RECLAIMED — nobody reads it. Dropped on slot drop.
     }
@@ -127,7 +145,9 @@ mod tests {
     fn steal_vs_reclaim_race() {
         for _ in 0..200 {
             let slot = Arc::new(Slot::new());
-            unsafe { slot.write(7); }
+            unsafe {
+                slot.write(7);
+            }
 
             let barrier = Arc::new(Barrier::new(2));
             let s2 = slot.clone();
@@ -153,7 +173,9 @@ mod tests {
     #[test]
     fn double_steal_fails() {
         let slot = Slot::new();
-        unsafe { slot.write(1); }
+        unsafe {
+            slot.write(1);
+        }
         assert!(slot.try_steal());
         assert!(!slot.try_steal());
         assert!(!slot.try_reclaim());
@@ -162,7 +184,9 @@ mod tests {
     #[test]
     fn double_reclaim_fails() {
         let slot = Slot::new();
-        unsafe { slot.write(1); }
+        unsafe {
+            slot.write(1);
+        }
         assert!(slot.try_reclaim());
         assert!(!slot.try_reclaim());
         assert!(!slot.try_steal());

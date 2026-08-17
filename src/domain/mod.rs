@@ -12,17 +12,17 @@
 
 #![allow(missing_docs)] // implementation surface; items documented at the trait/type they implement
 
-pub mod shared;
+pub(crate) mod fold_combinators;
 pub mod local;
 pub mod owned;
-pub(crate) mod fold_combinators;
+pub mod shared;
 
-use std::sync::Arc;
-use std::rc::Rc;
-use crate::ops::FoldOps;
-use crate::graph::{self, Edgy};
 use crate::domain::local::edgy as local_edgy;
 use crate::domain::owned::edgy as owned_edgy;
+use crate::graph::{self, Edgy};
+use crate::ops::FoldOps;
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// A boxing domain: selects how fold/grow/graph closures are stored.
 ///
@@ -39,7 +39,9 @@ use crate::domain::owned::edgy as owned_edgy;
 // ANCHOR: domain_trait
 pub trait Domain<N: 'static>: 'static {
     type Fold<H: 'static, R: 'static>: FoldOps<N, H, R>;
-    type Graph<E: 'static> where E: 'static;
+    type Graph<E: 'static>
+    where
+        E: 'static;
     type Grow<Seed: 'static, NOut: 'static>;
 
     /// Construct a fold from three closures. Uniform Send+Sync
@@ -47,8 +49,8 @@ pub trait Domain<N: 'static>: 'static {
     /// doesn't need it.
     fn make_fold<H: 'static, R: 'static>(
         init: impl Fn(&N) -> H + Send + Sync + 'static,
-        acc:  impl Fn(&mut H, &R) + Send + Sync + 'static,
-        fin:  impl Fn(&H) -> R + Send + Sync + 'static,
+        acc: impl Fn(&mut H, &R) + Send + Sync + 'static,
+        fin: impl Fn(&H) -> R + Send + Sync + 'static,
     ) -> Self::Fold<H, R>;
 
     /// Construct a grow closure from a Fn. Uniform Send+Sync bound.
@@ -57,15 +59,10 @@ pub trait Domain<N: 'static>: 'static {
     ) -> Self::Grow<Seed, NOut>;
 
     /// Invoke a stored grow closure.
-    fn invoke_grow<Seed: 'static, NOut: 'static>(
-        g: &Self::Grow<Seed, NOut>,
-        s: &Seed,
-    ) -> NOut;
+    fn invoke_grow<Seed: 'static, NOut: 'static>(g: &Self::Grow<Seed, NOut>, s: &Seed) -> NOut;
 
     /// Construct a graph (Edgy) closure. Uniform Send+Sync bound.
-    fn make_graph<E: 'static>(
-        visit: impl Fn(&N, &mut dyn FnMut(&E)) + Send + Sync + 'static,
-    ) -> Self::Graph<E>;
+    fn make_graph<E: 'static>(visit: impl Fn(&N, &mut dyn FnMut(&E)) + Send + Sync + 'static) -> Self::Graph<E>;
 }
 // ANCHOR_END: domain_trait
 
@@ -88,13 +85,16 @@ pub struct Owned;
 
 impl<N: 'static> Domain<N> for Shared {
     type Fold<H: 'static, R: 'static> = shared::fold::Fold<N, H, R>;
-    type Graph<E: 'static> = Edgy<N, E> where E: 'static;
+    type Graph<E: 'static>
+        = Edgy<N, E>
+    where
+        E: 'static;
     type Grow<Seed: 'static, NOut: 'static> = Arc<dyn Fn(&Seed) -> NOut + Send + Sync>;
 
     fn make_fold<H: 'static, R: 'static>(
         init: impl Fn(&N) -> H + Send + Sync + 'static,
-        acc:  impl Fn(&mut H, &R) + Send + Sync + 'static,
-        fin:  impl Fn(&H) -> R + Send + Sync + 'static,
+        acc: impl Fn(&mut H, &R) + Send + Sync + 'static,
+        fin: impl Fn(&H) -> R + Send + Sync + 'static,
     ) -> shared::fold::Fold<N, H, R> {
         shared::fold::Fold::new(init, acc, fin)
     }
@@ -105,16 +105,11 @@ impl<N: 'static> Domain<N> for Shared {
         Arc::new(f)
     }
 
-    fn invoke_grow<Seed: 'static, NOut: 'static>(
-        g: &Arc<dyn Fn(&Seed) -> NOut + Send + Sync>,
-        s: &Seed,
-    ) -> NOut {
+    fn invoke_grow<Seed: 'static, NOut: 'static>(g: &Arc<dyn Fn(&Seed) -> NOut + Send + Sync>, s: &Seed) -> NOut {
         (g)(s)
     }
 
-    fn make_graph<E: 'static>(
-        visit: impl Fn(&N, &mut dyn FnMut(&E)) + Send + Sync + 'static,
-    ) -> Edgy<N, E> {
+    fn make_graph<E: 'static>(visit: impl Fn(&N, &mut dyn FnMut(&E)) + Send + Sync + 'static) -> Edgy<N, E> {
         graph::edgy_visit(visit)
     }
 }
@@ -128,13 +123,16 @@ impl<N: 'static> Domain<N> for Shared {
 
 impl<N: 'static> Domain<N> for Local {
     type Fold<H: 'static, R: 'static> = local::Fold<N, H, R>;
-    type Graph<E: 'static> = local_edgy::Edgy<N, E> where E: 'static;
+    type Graph<E: 'static>
+        = local_edgy::Edgy<N, E>
+    where
+        E: 'static;
     type Grow<Seed: 'static, NOut: 'static> = Rc<dyn Fn(&Seed) -> NOut>;
 
     fn make_fold<H: 'static, R: 'static>(
         init: impl Fn(&N) -> H + Send + Sync + 'static,
-        acc:  impl Fn(&mut H, &R) + Send + Sync + 'static,
-        fin:  impl Fn(&H) -> R + Send + Sync + 'static,
+        acc: impl Fn(&mut H, &R) + Send + Sync + 'static,
+        fin: impl Fn(&H) -> R + Send + Sync + 'static,
     ) -> local::Fold<N, H, R> {
         local::Fold::new(init, acc, fin)
     }
@@ -145,10 +143,7 @@ impl<N: 'static> Domain<N> for Local {
         Rc::new(f)
     }
 
-    fn invoke_grow<Seed: 'static, NOut: 'static>(
-        g: &Rc<dyn Fn(&Seed) -> NOut>,
-        s: &Seed,
-    ) -> NOut {
+    fn invoke_grow<Seed: 'static, NOut: 'static>(g: &Rc<dyn Fn(&Seed) -> NOut>, s: &Seed) -> NOut {
         (g)(s)
     }
 
@@ -163,13 +158,16 @@ impl<N: 'static> Domain<N> for Local {
 
 impl<N: 'static> Domain<N> for Owned {
     type Fold<H: 'static, R: 'static> = owned::Fold<N, H, R>;
-    type Graph<E: 'static> = owned_edgy::Edgy<N, E> where E: 'static;
+    type Graph<E: 'static>
+        = owned_edgy::Edgy<N, E>
+    where
+        E: 'static;
     type Grow<Seed: 'static, NOut: 'static> = Box<dyn Fn(&Seed) -> NOut>;
 
     fn make_fold<H: 'static, R: 'static>(
         init: impl Fn(&N) -> H + Send + Sync + 'static,
-        acc:  impl Fn(&mut H, &R) + Send + Sync + 'static,
-        fin:  impl Fn(&H) -> R + Send + Sync + 'static,
+        acc: impl Fn(&mut H, &R) + Send + Sync + 'static,
+        fin: impl Fn(&H) -> R + Send + Sync + 'static,
     ) -> owned::Fold<N, H, R> {
         owned::Fold::new(init, acc, fin)
     }
@@ -180,10 +178,7 @@ impl<N: 'static> Domain<N> for Owned {
         Box::new(f)
     }
 
-    fn invoke_grow<Seed: 'static, NOut: 'static>(
-        g: &Box<dyn Fn(&Seed) -> NOut>,
-        s: &Seed,
-    ) -> NOut {
+    fn invoke_grow<Seed: 'static, NOut: 'static>(g: &Box<dyn Fn(&Seed) -> NOut>, s: &Seed) -> NOut {
         (g)(s)
     }
 
@@ -193,4 +188,3 @@ impl<N: 'static> Domain<N> for Owned {
         owned_edgy::edgy_visit(visit)
     }
 }
-

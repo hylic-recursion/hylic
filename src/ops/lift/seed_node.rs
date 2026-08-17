@@ -60,7 +60,7 @@ impl<N: Debug> Debug for SeedNode<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.inner {
             SeedNodeInner::EntryRoot => f.write_str("<entry-root>"),
-            SeedNodeInner::Node(n)   => Debug::fmt(n, f),
+            SeedNodeInner::Node(n) => Debug::fmt(n, f),
         }
     }
 }
@@ -69,7 +69,7 @@ impl<N: Debug> Debug for SeedNodeInner<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SeedNodeInner::EntryRoot => f.write_str("EntryRoot"),
-            SeedNodeInner::Node(n)   => f.debug_tuple("Node").field(n).finish(),
+            SeedNodeInner::Node(n) => f.debug_tuple("Node").field(n).finish(),
         }
     }
 }
@@ -80,7 +80,9 @@ impl<N> SeedNode<N> {
     #[doc(hidden)]
     #[inline]
     pub fn entry_root() -> Self {
-        Self { inner: SeedNodeInner::EntryRoot }
+        Self {
+            inner: SeedNodeInner::EntryRoot,
+        }
     }
 
     /// Construct a resolved Node. Exposed `pub` but doc-hidden:
@@ -88,7 +90,9 @@ impl<N> SeedNode<N> {
     #[doc(hidden)]
     #[inline]
     pub fn node(n: N) -> Self {
-        Self { inner: SeedNodeInner::Node(n) }
+        Self {
+            inner: SeedNodeInner::Node(n),
+        }
     }
 
     /// Consume self and return the inner variant carrier. Doc-hidden;
@@ -112,7 +116,7 @@ impl<N> SeedNode<N> {
     #[inline]
     pub fn as_node(&self) -> Option<&N> {
         match &self.inner {
-            SeedNodeInner::Node(n)   => Some(n),
+            SeedNodeInner::Node(n) => Some(n),
             SeedNodeInner::EntryRoot => None,
         }
     }
@@ -122,7 +126,7 @@ impl<N> SeedNode<N> {
     #[inline]
     pub fn into_node(self) -> Option<N> {
         match self.inner {
-            SeedNodeInner::Node(n)   => Some(n),
+            SeedNodeInner::Node(n) => Some(n),
             SeedNodeInner::EntryRoot => None,
         }
     }
@@ -132,10 +136,11 @@ impl<N> SeedNode<N> {
     /// variants directly, only this functorial operation.
     #[inline]
     pub fn map_node<M, F>(&self, f: F) -> SeedNode<M>
-    where F: FnOnce(&N) -> M,
+    where
+        F: FnOnce(&N) -> M,
     {
         match &self.inner {
-            SeedNodeInner::Node(n)   => SeedNode::node(f(n)),
+            SeedNodeInner::Node(n) => SeedNode::node(f(n)),
             SeedNodeInner::EntryRoot => SeedNode::entry_root(),
         }
     }

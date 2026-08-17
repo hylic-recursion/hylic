@@ -66,18 +66,20 @@ mod tests {
     fn concurrent_alloc() {
         let arena = std::sync::Arc::new(Arena::new());
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
-        let handles: Vec<_> = (0..4).map(|t| {
-            let a = arena.clone();
-            let b = barrier.clone();
-            std::thread::spawn(move || {
-                b.wait();
-                let mut indices = Vec::new();
-                for i in 0..250 {
-                    indices.push(a.alloc(t * 1000 + i));
-                }
-                indices
+        let handles: Vec<_> = (0..4)
+            .map(|t| {
+                let a = arena.clone();
+                let b = barrier.clone();
+                std::thread::spawn(move || {
+                    b.wait();
+                    let mut indices = Vec::new();
+                    for i in 0..250 {
+                        indices.push(a.alloc(t * 1000 + i));
+                    }
+                    indices
+                })
             })
-        }).collect();
+            .collect();
         let all: Vec<Vec<ArenaIdx>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
         for (t, indices) in all.iter().enumerate() {
             for (i, &idx) in indices.iter().enumerate() {
@@ -117,7 +119,9 @@ mod tests {
         static DROP_COUNT: AtomicUsize = AtomicUsize::new(0);
         struct Dropper;
         impl Drop for Dropper {
-            fn drop(&mut self) { DROP_COUNT.fetch_add(1, Ordering::Relaxed); }
+            fn drop(&mut self) {
+                DROP_COUNT.fetch_add(1, Ordering::Relaxed);
+            }
         }
         DROP_COUNT.store(0, Ordering::Relaxed);
         {

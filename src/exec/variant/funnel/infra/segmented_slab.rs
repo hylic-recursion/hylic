@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 
 /// Slots per segment. Power of 2 for shift+mask decomposition.
 const SEGMENT_BITS: u32 = 6;
-const SEGMENT_SIZE: usize = 1 << SEGMENT_BITS;     // 64
-const SEGMENT_MASK: usize = SEGMENT_SIZE - 1;       // 0x3F
+const SEGMENT_SIZE: usize = 1 << SEGMENT_BITS; // 64
+const SEGMENT_MASK: usize = SEGMENT_SIZE - 1; // 0x3F
 
 /// Maximum number of segments. Total capacity: 64 × 4096 = 262,144.
 const MAX_SEGMENTS: usize = 4096;
@@ -32,9 +32,12 @@ struct Segment<T> {
 
 impl<T> Segment<T> {
     fn new() -> Self {
-        let slots: Vec<UnsafeCell<MaybeUninit<T>>> =
-            (0..SEGMENT_SIZE).map(|_| UnsafeCell::new(MaybeUninit::uninit())).collect();
-        Segment { slots: slots.into_boxed_slice() }
+        let slots: Vec<UnsafeCell<MaybeUninit<T>>> = (0..SEGMENT_SIZE)
+            .map(|_| UnsafeCell::new(MaybeUninit::uninit()))
+            .collect();
+        Segment {
+            slots: slots.into_boxed_slice(),
+        }
     }
 
     #[inline(always)]
@@ -46,10 +49,14 @@ impl<T> Segment<T> {
 // ── Index decomposition ─────────────────────────────
 
 #[inline(always)]
-fn segment_of(idx: u32) -> usize { (idx >> SEGMENT_BITS) as usize }
+fn segment_of(idx: u32) -> usize {
+    (idx >> SEGMENT_BITS) as usize
+}
 
 #[inline(always)]
-fn offset_of(idx: u32) -> usize { (idx as usize) & SEGMENT_MASK }
+fn offset_of(idx: u32) -> usize {
+    (idx as usize) & SEGMENT_MASK
+}
 
 // ── SegmentedSlab ───────────────────────────────────
 
@@ -67,8 +74,9 @@ unsafe impl<T: Send + Sync> Sync for SegmentedSlab<T> {}
 
 impl<T> SegmentedSlab<T> {
     pub fn new() -> Self {
-        let segments: Vec<AtomicPtr<Segment<T>>> =
-            (0..MAX_SEGMENTS).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect();
+        let segments: Vec<AtomicPtr<Segment<T>>> = (0..MAX_SEGMENTS)
+            .map(|_| AtomicPtr::new(std::ptr::null_mut()))
+            .collect();
         SegmentedSlab {
             segments: segments.into_boxed_slice(),
             next: AtomicU32::new(0),
@@ -81,12 +89,18 @@ impl<T> SegmentedSlab<T> {
     pub fn alloc(&self, value: T) -> u32 {
         let idx = self.next.fetch_add(1, Ordering::Relaxed);
         let seg_idx = segment_of(idx);
-        debug_assert!(seg_idx < MAX_SEGMENTS, "segmented slab exhausted: {} elements", idx);
+        debug_assert!(
+            seg_idx < MAX_SEGMENTS,
+            "segmented slab exhausted: {} elements",
+            idx
+        );
         let segment = self.ensure_segment(seg_idx);
         // SAFETY: idx was just claimed via fetch_add, so this slot
         // is exclusively ours to initialize. No other writer sees it
         // until we return idx.
-        unsafe { (*segment.slot(offset_of(idx)).get()).write(value); }
+        unsafe {
+            (*segment.slot(offset_of(idx)).get()).write(value);
+        }
         idx
     }
 
@@ -134,7 +148,9 @@ impl<T> SegmentedSlab<T> {
             // SAFETY: &mut self guarantees no concurrent access; every
             // slot below `count` was written by a prior alloc and not
             // taken (Arena exposes no take path).
-            unsafe { (*(*ptr).slot(off).get()).assume_init_drop(); }
+            unsafe {
+                (*(*ptr).slot(off).get()).assume_init_drop();
+            }
         }
     }
 
@@ -148,7 +164,9 @@ impl<T> SegmentedSlab<T> {
                 // SAFETY: non-null segment pointers all came from
                 // Box::into_raw in ensure_segment_slow; &mut self
                 // guarantees no concurrent readers.
-                unsafe { drop(Box::from_raw(ptr)); }
+                unsafe {
+                    drop(Box::from_raw(ptr));
+                }
             }
         }
     }
@@ -184,7 +202,9 @@ impl<T> SegmentedSlab<T> {
             // outlive this borrow.
             Ok(_) => unsafe { &*new_seg },
             Err(existing) => {
-                unsafe { drop(Box::from_raw(new_seg)); }
+                unsafe {
+                    drop(Box::from_raw(new_seg));
+                }
                 unsafe { &*existing }
             }
         }
@@ -233,22 +253,27 @@ mod tests {
     fn concurrent_alloc() {
         let slab = std::sync::Arc::new(SegmentedSlab::new());
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
-        let handles: Vec<_> = (0..4).map(|t| {
-            let s = slab.clone();
-            let b = barrier.clone();
-            std::thread::spawn(move || {
-                b.wait();
-                let mut indices = Vec::new();
-                for i in 0..250 {
-                    indices.push(s.alloc(t * 1000 + i));
-                }
-                indices
+        let handles: Vec<_> = (0..4)
+            .map(|t| {
+                let s = slab.clone();
+                let b = barrier.clone();
+                std::thread::spawn(move || {
+                    b.wait();
+                    let mut indices = Vec::new();
+                    for i in 0..250 {
+                        indices.push(s.alloc(t * 1000 + i));
+                    }
+                    indices
+                })
             })
-        }).collect();
+            .collect();
         let all: Vec<Vec<u32>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
         for (t, indices) in all.iter().enumerate() {
             for (i, &idx) in indices.iter().enumerate() {
-                assert_eq!(unsafe { *slab.get_ref(idx) }, t * 1000 + i);
+                assert_eq!(
+                    unsafe { *slab.get_ref(idx) },
+                    t * 1000 + i
+                );
             }
         }
     }
@@ -260,20 +285,27 @@ mod tests {
         for _ in 0..50 {
             let slab = std::sync::Arc::new(SegmentedSlab::new());
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
-            let handles: Vec<_> = (0..4).map(|t| {
-                let s = slab.clone();
-                let b = barrier.clone();
-                std::thread::spawn(move || {
-                    b.wait();
-                    s.alloc(t)
+            let handles: Vec<_> = (0..4)
+                .map(|t| {
+                    let s = slab.clone();
+                    let b = barrier.clone();
+                    std::thread::spawn(move || {
+                        b.wait();
+                        s.alloc(t)
+                    })
                 })
-            }).collect();
+                .collect();
             let indices: Vec<u32> = handles.into_iter().map(|h| h.join().unwrap()).collect();
             // All indices should be distinct
             let mut sorted = indices.clone();
             sorted.sort();
             sorted.dedup();
-            assert_eq!(sorted.len(), 4, "duplicate indices: {:?}", indices);
+            assert_eq!(
+                sorted.len(),
+                4,
+                "duplicate indices: {:?}",
+                indices
+            );
         }
     }
 
@@ -283,7 +315,9 @@ mod tests {
         static DROP_COUNT: AtomicUsize = AtomicUsize::new(0);
         struct Dropper;
         impl Drop for Dropper {
-            fn drop(&mut self) { DROP_COUNT.fetch_add(1, Ordering::Relaxed); }
+            fn drop(&mut self) {
+                DROP_COUNT.fetch_add(1, Ordering::Relaxed);
+            }
         }
         DROP_COUNT.store(0, Ordering::Relaxed);
         {

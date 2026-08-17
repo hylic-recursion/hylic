@@ -13,7 +13,7 @@ use hylic::graph;
 
 #[derive(Clone)]
 struct Dir {
-    name:     String,
+    name: String,
     own_size: u64,
     children: Vec<Dir>,
 }
@@ -25,18 +25,36 @@ fn main() {
         name: "project".into(),
         own_size: 4_096,
         children: vec![
-            Dir { name: "src".into(),   own_size: 8_192,
+            Dir {
+                name: "src".into(),
+                own_size: 8_192,
                 children: vec![
-                    Dir { name: "main.rs".into(), own_size: 12_288, children: vec![] },
-                    Dir { name: "lib.rs".into(),  own_size:  6_144, children: vec![] },
+                    Dir {
+                        name: "main.rs".into(),
+                        own_size: 12_288,
+                        children: vec![],
+                    },
+                    Dir {
+                        name: "lib.rs".into(),
+                        own_size: 6_144,
+                        children: vec![],
+                    },
                 ],
             },
-            Dir { name: "docs".into(),  own_size: 2_048,
-                children: vec![
-                    Dir { name: "intro.md".into(), own_size: 4_096, children: vec![] },
-                ],
+            Dir {
+                name: "docs".into(),
+                own_size: 2_048,
+                children: vec![Dir {
+                    name: "intro.md".into(),
+                    own_size: 4_096,
+                    children: vec![],
+                }],
             },
-            Dir { name: "Cargo.toml".into(), own_size: 1_024, children: vec![] },
+            Dir {
+                name: "Cargo.toml".into(),
+                own_size: 1_024,
+                children: vec![],
+            },
         ],
     };
 
@@ -57,6 +75,12 @@ fn main() {
     // Run sequentially under the Fused executor.
     let total: u64 = dom::FUSED.run(&sum, &structure, &root);
 
-    println!("Total size of '{}': {} bytes", root.name, total);
-    assert_eq!(total, 4_096 + 8_192 + 12_288 + 6_144 + 2_048 + 4_096 + 1_024);
+    println!(
+        "Total size of '{}': {} bytes",
+        root.name, total
+    );
+    assert_eq!(
+        total,
+        4_096 + 8_192 + 12_288 + 6_144 + 2_048 + 4_096 + 1_024
+    );
 }

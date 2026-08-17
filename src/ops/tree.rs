@@ -10,7 +10,10 @@ pub trait TreeOps<N> {
     fn visit(&self, node: &N, cb: &mut dyn FnMut(&N));
 
     /// Collect children to Vec. Default: collect via visit.
-    fn apply(&self, node: &N) -> Vec<N> where N: Clone {
+    fn apply(&self, node: &N) -> Vec<N>
+    where
+        N: Clone,
+    {
         let mut v = Vec::new();
         self.visit(node, &mut |child| v.push(child.clone()));
         v
@@ -26,26 +29,31 @@ pub trait TreeOps<N> {
 /// By-reference: takes `&self`, returns a new graph over new
 /// `(NodeT, EdgeT)` types.
 pub trait GraphTransformsByRef<NodeT, EdgeT>: Clone + Sized
-where NodeT: 'static, EdgeT: 'static,
+where
+    NodeT: 'static,
+    EdgeT: 'static,
 {
     /// The domain's stored visit closure type.
     type Visit;
 
     /// The concrete Edgy type in this domain over new parameters.
     type Out<N2, E2>: GraphTransformsByRef<N2, E2, Visit = Self::OutVisit<N2, E2>>
-    where N2: 'static, E2: 'static;
+    where
+        N2: 'static,
+        E2: 'static;
 
     /// Associated storage type for the output graph's visit closure.
-    type OutVisit<N2, E2>: 'static where N2: 'static, E2: 'static;
+    type OutVisit<N2, E2>: 'static
+    where
+        N2: 'static,
+        E2: 'static;
 
     /// Rewrite the stored visit closure. Sole slot-level primitive
     /// for producing a new Edgy.
-    fn map_endpoints<N2, E2, MV>(
-        &self,
-        rewrite_visit: MV,
-    ) -> Self::Out<N2, E2>
+    fn map_endpoints<N2, E2, MV>(&self, rewrite_visit: MV) -> Self::Out<N2, E2>
     where
-        N2: 'static, E2: 'static,
+        N2: 'static,
+        E2: 'static,
         MV: FnOnce(Self::Visit) -> Self::OutVisit<N2, E2>;
 }
 
@@ -53,18 +61,23 @@ where NodeT: 'static, EdgeT: 'static,
 /// (Box). `map_endpoints` consumes `self`.
 #[allow(missing_docs)] // parallels GraphTransformsByRef; items documented there
 pub trait GraphTransformsByValue<NodeT, EdgeT>: Sized
-where NodeT: 'static, EdgeT: 'static,
+where
+    NodeT: 'static,
+    EdgeT: 'static,
 {
     type Visit;
     type Out<N2, E2>: GraphTransformsByValue<N2, E2>
-    where N2: 'static, E2: 'static;
-    type OutVisit<N2, E2>: 'static where N2: 'static, E2: 'static;
-
-    fn map_endpoints<N2, E2, MV>(
-        self,
-        rewrite_visit: MV,
-    ) -> Self::Out<N2, E2>
     where
-        N2: 'static, E2: 'static,
+        N2: 'static,
+        E2: 'static;
+    type OutVisit<N2, E2>: 'static
+    where
+        N2: 'static,
+        E2: 'static;
+
+    fn map_endpoints<N2, E2, MV>(self, rewrite_visit: MV) -> Self::Out<N2, E2>
+    where
+        N2: 'static,
+        E2: 'static,
         MV: FnOnce(Self::Visit) -> Self::OutVisit<N2, E2>;
 }

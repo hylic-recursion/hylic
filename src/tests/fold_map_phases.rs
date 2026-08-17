@@ -1,12 +1,16 @@
 //! Fold::map_phases — the sole slot-level primitive (trait method).
 
-use std::sync::Arc;
 use crate::domain::shared::fold::fold;
 use crate::ops::FoldTransformsByRef;
+use std::sync::Arc;
 
 #[test]
 fn map_phases_identity() {
-    let f = fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
+    let f = fold(
+        |n: &u64| *n,
+        |h: &mut u64, c: &u64| *h += c,
+        |h: &u64| *h,
+    );
     let id: crate::domain::shared::fold::Fold<u64, u64, u64> =
         f.map_phases::<u64, u64, u64, _, _, _>(|i| i, |a| a, |fi| fi);
 
@@ -21,7 +25,11 @@ fn map_phases_identity() {
 #[test]
 fn map_phases_changes_r() {
     // Wrap R = u64 into String via map_phases.
-    let f = fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
+    let f = fold(
+        |n: &u64| *n,
+        |h: &mut u64, c: &u64| *h += c,
+        |h: &u64| *h,
+    );
     let s: crate::domain::shared::fold::Fold<u64, u64, String> = f.map_phases(
         |i| i,
         // acc with R=String needs to round-trip through u64.
@@ -37,7 +45,11 @@ fn map_phases_changes_r() {
 #[test]
 fn sugars_delegate_to_map_phases() {
     // Each sugar should behave as if implemented via map_phases directly.
-    let base = fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
+    let base = fold(
+        |n: &u64| *n,
+        |h: &mut u64, c: &u64| *h += c,
+        |h: &u64| *h,
+    );
 
     // wrap_init(+10) via sugar
     let wrapped = base.wrap_init(|n: &u64, orig: &dyn Fn(&u64) -> u64| orig(n) + 10);
