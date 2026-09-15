@@ -21,9 +21,7 @@ pub struct PerWorkerSpec {
 
 impl Default for PerWorkerSpec {
     fn default() -> Self {
-        PerWorkerSpec {
-            deque_capacity: 4096,
-        }
+        PerWorkerSpec { deque_capacity: 4096 }
     }
 }
 
@@ -90,8 +88,7 @@ impl<N: Send + 'static, H: 'static, R: Send + 'static> TaskOps<N, H, R> for PerW
     fn push(&self, task: FunnelTask<N, H, R>) -> Option<FunnelTask<N, H, R>> {
         match self.my_deque.push(task) {
             Ok(()) => {
-                self.work_available
-                    .fetch_or(1u64 << self.my_idx, Ordering::Relaxed);
+                self.work_available.fetch_or(1u64 << self.my_idx, Ordering::Relaxed);
                 None
             }
             Err(task) => Some(task),
@@ -111,8 +108,7 @@ impl<N: Send + 'static, H: 'static, R: Send + 'static> TaskOps<N, H, R> for PerW
             if let Some(task) = self.all_deques[target].steal() {
                 return Some(task);
             }
-            self.work_available
-                .fetch_and(!(1u64 << target), Ordering::Relaxed);
+            self.work_available.fetch_and(!(1u64 << target), Ordering::Relaxed);
             bits &= !(1u64 << target);
         }
         None

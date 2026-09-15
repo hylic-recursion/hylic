@@ -107,9 +107,7 @@ fn worker_loop<N, H, R, F, G, P: FunnelPolicy>(
     R: Send + 'static,
 {
     let handle = P::Queue::handle(store, my_idx);
-    let wake_state = Cell::new(P::Wake::init_state(
-        &<P::Wake as WakeStrategy>::Spec::default(),
-    ));
+    let wake_state = Cell::new(P::Wake::init_state(&<P::Wake as WakeStrategy>::Spec::default()));
     let wctx = WorkerCtx::<N, H, R, F, G, P> {
         ctx,
         handle,

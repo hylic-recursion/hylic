@@ -70,12 +70,7 @@ impl TraceLog {
         // 0..len was initialized via push(). UnsafeCell<MaybeUninit<T>>
         // and T share layout, so reinterpreting the buffer head as
         // *const T is valid for `len` contiguous elements.
-        unsafe {
-            std::slice::from_raw_parts(
-                self.entries[0].get() as *const TraceEntry,
-                len,
-            )
-        }
+        unsafe { std::slice::from_raw_parts(self.entries[0].get() as *const TraceEntry, len) }
     }
 }
 
@@ -98,12 +93,7 @@ fn tagged_tree(n: usize, bf: usize) -> TaggedN {
     TaggedN {
         val: flat.val,
         subtree: 255,
-        children: flat
-            .children
-            .iter()
-            .enumerate()
-            .map(|(i, c)| tag(c, i as u8))
-            .collect(),
+        children: flat.children.iter().enumerate().map(|(i, c)| tag(c, i as u8)).collect(),
     }
 }
 
@@ -153,13 +143,8 @@ fn cross_subtree_interleaving_impl<P: FunnelPolicy>() {
         seq.store(0, Ordering::Relaxed);
         trace.len.store(0, Ordering::Relaxed);
 
-        let result = with_exec::<P, _>(n_workers, |exec| {
-            exec.run(&fold, &graph, &tree)
-        });
-        assert_eq!(
-            result, expected,
-            "result mismatch on attempt {attempt}"
-        );
+        let result = with_exec::<P, _>(n_workers, |exec| exec.run(&fold, &graph, &tree));
+        assert_eq!(result, expected, "result mismatch on attempt {attempt}");
 
         let entries = trace.as_slice();
 
@@ -170,26 +155,15 @@ fn cross_subtree_interleaving_impl<P: FunnelPolicy>() {
             continue;
         }
 
-        let first_acc = entries
-            .iter()
-            .filter(|e| e.op == OP_ACCUMULATE)
-            .map(|e| e.seq)
-            .min();
-        let last_visit = entries
-            .iter()
-            .filter(|e| e.op == OP_VISIT)
-            .map(|e| e.seq)
-            .max();
+        let first_acc = entries.iter().filter(|e| e.op == OP_ACCUMULATE).map(|e| e.seq).min();
+        let last_visit = entries.iter().filter(|e| e.op == OP_VISIT).map(|e| e.seq).max();
         let global_interleaved = matches!((first_acc, last_visit), (Some(a), Some(v)) if a < v);
         if !global_interleaved {
             continue;
         }
 
         let mut subtree_visits: std::collections::HashMap<u8, (u64, u64)> = Default::default();
-        for e in entries
-            .iter()
-            .filter(|e| e.op == OP_VISIT && e.subtree != 255)
-        {
+        for e in entries.iter().filter(|e| e.op == OP_VISIT && e.subtree != 255) {
             let range = subtree_visits.entry(e.subtree).or_insert((u64::MAX, 0));
             range.0 = range.0.min(e.seq);
             range.1 = range.1.max(e.seq);
@@ -228,10 +202,7 @@ fn cross_subtree_interleaving_impl<P: FunnelPolicy>() {
             ));
         }
         if entries.len() > 60 {
-            dump.push_str(&format!(
-                "  ... ({} more)\n",
-                entries.len() - 60
-            ));
+            dump.push_str(&format!("  ... ({} more)\n", entries.len() - 60));
         }
         panic!(
             "Failed to observe cross-subtree interleaving in 20 attempts.\nLast trace ({} entries):\n{dump}",

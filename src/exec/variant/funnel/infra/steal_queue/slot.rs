@@ -52,12 +52,7 @@ impl<T> Slot<T> {
     /// If won, caller has exclusive right to read the value.
     pub fn try_steal(&self) -> bool {
         self.state
-            .compare_exchange(
-                AVAILABLE,
-                STOLEN,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            )
+            .compare_exchange(AVAILABLE, STOLEN, Ordering::AcqRel, Ordering::Relaxed)
             .is_ok()
     }
 
@@ -66,12 +61,7 @@ impl<T> Slot<T> {
     #[allow(dead_code)]
     pub fn try_reclaim(&self) -> bool {
         self.state
-            .compare_exchange(
-                AVAILABLE,
-                RECLAIMED,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            )
+            .compare_exchange(AVAILABLE, RECLAIMED, Ordering::AcqRel, Ordering::Relaxed)
             .is_ok()
     }
 

@@ -24,12 +24,10 @@ impl Shared {
                 let base = base.clone();
                 let co = co_for_tree.clone();
                 let ca = contra_for_tr.clone();
-                edgy_visit(
-                    move |n2: &N2, cb: &mut dyn FnMut(&N2)| {
-                        let n: N = ca(n2);
-                        base.visit(&n, &mut |child: &N| cb(&co(child)));
-                    },
-                )
+                edgy_visit(move |n2: &N2, cb: &mut dyn FnMut(&N2)| {
+                    let n: N = ca(n2);
+                    base.visit(&n, &mut |child: &N| cb(&co(child)));
+                })
             },
             contra_for_fd,
         )

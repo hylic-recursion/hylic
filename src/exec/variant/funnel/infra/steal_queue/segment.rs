@@ -71,10 +71,7 @@ impl<T> SegmentTable<T> {
     pub fn get_slot(&self, pos: u64) -> &Slot<T> {
         let seg_idx = (pos as usize) / SEGMENT_SIZE;
         let slot_idx = (pos as usize) % SEGMENT_SIZE;
-        assert!(
-            seg_idx < MAX_SEGMENTS,
-            "position {pos} exceeds segment table capacity"
-        );
+        assert!(seg_idx < MAX_SEGMENTS, "position {pos} exceeds segment table capacity");
         let segment = self.ensure_segment(seg_idx);
         segment.slot(slot_idx)
     }
@@ -92,12 +89,7 @@ impl<T> SegmentTable<T> {
         let new_seg = Box::new(Segment::new());
         let new_ptr = Box::into_raw(new_seg);
 
-        match self.table[seg_idx].compare_exchange(
-            std::ptr::null_mut(),
-            new_ptr,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        ) {
+        match self.table[seg_idx].compare_exchange(std::ptr::null_mut(), new_ptr, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => {
                 // SAFETY: the CAS transferred ownership of new_ptr to
                 // `self.table[seg_idx]`; the allocation outlives self.

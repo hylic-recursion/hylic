@@ -121,16 +121,11 @@ fn perworker_arrival_preset() {
 
     let spec = Spec::<policy::PerWorkerArrival>::new(
         nt,
-        super::super::queue::per_worker::PerWorkerSpec {
-            deque_capacity: 4096,
-        },
+        super::super::queue::per_worker::PerWorkerSpec { deque_capacity: 4096 },
         super::super::accumulate::on_arrival::OnArrivalSpec,
         super::super::wake::every_push::EveryPushSpec,
     );
-    assert_eq!(
-        dom::exec(spec).run(&fold, &graph, &tree),
-        expected
-    );
+    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected);
 }
 
 #[test]
@@ -147,10 +142,7 @@ fn shared_default_preset() {
         super::super::accumulate::on_finalize::OnFinalizeSpec,
         super::super::wake::every_push::EveryPushSpec,
     );
-    assert_eq!(
-        dom::exec(spec).run(&fold, &graph, &tree),
-        expected
-    );
+    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected);
 }
 
 // ── Axis transformation chains ──────────────────────
@@ -165,29 +157,17 @@ fn transform_single_axis() {
 
     // Change queue only
     let spec = Spec::default(nt).with_queue::<super::super::queue::Shared>(super::super::queue::shared::SharedSpec);
-    assert_eq!(
-        dom::exec(spec).run(&fold, &graph, &tree),
-        expected,
-        "with_queue"
-    );
+    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected, "with_queue");
 
     // Change accumulate only
     let spec = Spec::default(nt)
         .with_accumulate::<super::super::accumulate::OnArrival>(super::super::accumulate::on_arrival::OnArrivalSpec);
-    assert_eq!(
-        dom::exec(spec).run(&fold, &graph, &tree),
-        expected,
-        "with_accumulate"
-    );
+    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected, "with_accumulate");
 
     // Change wake only
     let spec = Spec::default(nt)
         .with_wake::<super::super::wake::OncePerBatch>(super::super::wake::once_per_batch::OncePerBatchSpec);
-    assert_eq!(
-        dom::exec(spec).run(&fold, &graph, &tree),
-        expected,
-        "with_wake"
-    );
+    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected, "with_wake");
 }
 
 #[test]
@@ -201,10 +181,7 @@ fn transform_all_axes() {
         .with_queue::<super::super::queue::Shared>(super::super::queue::shared::SharedSpec)
         .with_accumulate::<super::super::accumulate::OnArrival>(super::super::accumulate::on_arrival::OnArrivalSpec)
         .with_wake::<super::super::wake::OncePerBatch>(super::super::wake::once_per_batch::OncePerBatchSpec);
-    assert_eq!(
-        dom::exec(spec).run(&fold, &graph, &tree),
-        expected
-    );
+    assert_eq!(dom::exec(spec).run(&fold, &graph, &tree), expected);
 }
 
 // ── Preset == default + transforms ──────────────────
@@ -247,16 +224,10 @@ fn growable_arena_small_and_large() {
     // Small tree: few arena allocations
     let small = big_tree(20, 3);
     let expected = dom::FUSED.run(&fold, &graph, &small);
-    assert_eq!(
-        dom::exec(spec).run(&fold, &graph, &small),
-        expected
-    );
+    assert_eq!(dom::exec(spec).run(&fold, &graph, &small), expected);
 
     // Large tree: many arena allocations across multiple segments
     let large = big_tree(500, 8);
     let expected = dom::FUSED.run(&fold, &graph, &large);
-    assert_eq!(
-        dom::exec(spec).run(&fold, &graph, &large),
-        expected
-    );
+    assert_eq!(dom::exec(spec).run(&fold, &graph, &large), expected);
 }

@@ -111,12 +111,7 @@ impl<T> WorkerDeque<T> {
                 if self
                     .top
                     .0
-                    .compare_exchange(
-                        t,
-                        t + 1,
-                        Ordering::SeqCst,
-                        Ordering::Relaxed,
-                    )
+                    .compare_exchange(t, t + 1, Ordering::SeqCst, Ordering::Relaxed)
                     .is_err()
                 {
                     self.bottom.0.store(t + 1, Ordering::Relaxed);
@@ -149,12 +144,7 @@ impl<T> WorkerDeque<T> {
             if self
                 .top
                 .0
-                .compare_exchange_weak(
-                    t,
-                    t + 1,
-                    Ordering::SeqCst,
-                    Ordering::Relaxed,
-                )
+                .compare_exchange_weak(t, t + 1, Ordering::SeqCst, Ordering::Relaxed)
                 .is_ok()
             {
                 return Some(ManuallyDrop::into_inner(item));

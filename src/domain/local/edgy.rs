@@ -74,30 +74,26 @@ where
         F: Fn(&NewNodeT) -> Either<NodeT, Vec<EdgeT>> + 'static,
     {
         <Self as GraphTransformsByRef<NodeT, EdgeT>>::map_endpoints::<NewNodeT, EdgeT, _>(self, move |inner| {
-            Rc::new(
-                move |n: &NewNodeT, cb: &mut dyn FnMut(&EdgeT)| match transform(n) {
-                    Either::Left(node) => inner(&node, cb),
-                    Either::Right(edges) => {
-                        for e in &edges {
-                            cb(e);
-                        }
+            Rc::new(move |n: &NewNodeT, cb: &mut dyn FnMut(&EdgeT)| match transform(n) {
+                Either::Left(node) => inner(&node, cb),
+                Either::Right(edges) => {
+                    for e in &edges {
+                        cb(e);
                     }
-                },
-            )
+                }
+            })
         })
     }
 
     pub fn filter(&self, pred: impl Fn(&EdgeT) -> bool + 'static) -> Self {
         <Self as GraphTransformsByRef<NodeT, EdgeT>>::map_endpoints::<NodeT, EdgeT, _>(self, move |inner| {
-            Rc::new(
-                move |n: &NodeT, cb: &mut dyn FnMut(&EdgeT)| {
-                    inner(n, &mut |e: &EdgeT| {
-                        if pred(e) {
-                            cb(e);
-                        }
-                    })
-                },
-            )
+            Rc::new(move |n: &NodeT, cb: &mut dyn FnMut(&EdgeT)| {
+                inner(n, &mut |e: &EdgeT| {
+                    if pred(e) {
+                        cb(e);
+                    }
+                })
+            })
         })
     }
 }
@@ -170,13 +166,11 @@ pub fn treeish_visit<NodeT>(func: impl Fn(&NodeT, &mut dyn FnMut(&NodeT)) + 'sta
 }
 
 pub fn edgy<NodeT, EdgeT>(func: impl Fn(&NodeT) -> Vec<EdgeT> + 'static) -> Edgy<NodeT, EdgeT> {
-    edgy_visit(
-        move |n: &NodeT, cb: &mut dyn FnMut(&EdgeT)| {
-            for e in &func(n) {
-                cb(e);
-            }
-        },
-    )
+    edgy_visit(move |n: &NodeT, cb: &mut dyn FnMut(&EdgeT)| {
+        for e in &func(n) {
+            cb(e);
+        }
+    })
 }
 
 pub fn treeish<NodeT>(func: impl Fn(&NodeT) -> Vec<NodeT> + 'static) -> Treeish<NodeT> {

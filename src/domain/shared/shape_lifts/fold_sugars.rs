@@ -88,25 +88,21 @@ impl Shared {
         // New accumulate: given the new R = (R, Extra), delegate to
         // the old accumulate with the R component.
         let ma = {
-            Arc::new(
-                move |old: AccFn<H, R>| -> AccFn<H, (R, Extra)> {
-                    Arc::new(move |h: &mut H, r: &(R, Extra)| old(h, &r.0))
-                },
-            )
+            Arc::new(move |old: AccFn<H, R>| -> AccFn<H, (R, Extra)> {
+                Arc::new(move |h: &mut H, r: &(R, Extra)| old(h, &r.0))
+            })
         };
         // New finalize: pair (R, Extra).
         let mf = {
             let m = m.clone();
-            Arc::new(
-                move |old: FinFn<H, R>| -> FinFn<H, (R, Extra)> {
-                    let m = m.clone();
-                    Arc::new(move |h: &H| {
-                        let r = old(h);
-                        let extra = m(&r);
-                        (r, extra)
-                    })
-                },
-            )
+            Arc::new(move |old: FinFn<H, R>| -> FinFn<H, (R, Extra)> {
+                let m = m.clone();
+                Arc::new(move |h: &H| {
+                    let r = old(h);
+                    let extra = m(&r);
+                    (r, extra)
+                })
+            })
         };
         Shared::phases_lift::<N, H, R, H, (R, Extra), _, _, _>(
             Shared::identity_init_mapper::<N, H>(),
@@ -128,21 +124,17 @@ impl Shared {
         let bwd = Arc::new(backward);
         let ma = {
             let bwd = bwd.clone();
-            Arc::new(
-                move |old: AccFn<H, R>| -> AccFn<H, RNew> {
-                    let bwd = bwd.clone();
-                    Arc::new(move |h: &mut H, r: &RNew| old(h, &bwd(r)))
-                },
-            )
+            Arc::new(move |old: AccFn<H, R>| -> AccFn<H, RNew> {
+                let bwd = bwd.clone();
+                Arc::new(move |h: &mut H, r: &RNew| old(h, &bwd(r)))
+            })
         };
         let mf = {
             let fwd = fwd.clone();
-            Arc::new(
-                move |old: FinFn<H, R>| -> FinFn<H, RNew> {
-                    let fwd = fwd.clone();
-                    Arc::new(move |h: &H| fwd(&old(h)))
-                },
-            )
+            Arc::new(move |old: FinFn<H, R>| -> FinFn<H, RNew> {
+                let fwd = fwd.clone();
+                Arc::new(move |h: &H| fwd(&old(h)))
+            })
         };
         Shared::phases_lift::<N, H, R, H, RNew, _, _, _>(
             Shared::identity_init_mapper::<N, H>(),

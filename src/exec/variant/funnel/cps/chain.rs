@@ -269,12 +269,7 @@ impl<H, R> FoldChain<H, R> {
         }
         if self
             .sweep
-            .compare_exchange(
-                s,
-                s | SWEEPING,
-                Ordering::Acquire,
-                Ordering::Relaxed,
-            )
+            .compare_exchange(s, s | SWEEPING, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
         {
             return None;
@@ -332,11 +327,7 @@ impl<H, R> FoldChain<H, R> {
         let mut remaining = idx - INITIAL_CAP;
         let mut ptr = self.first.next.load(Ordering::Acquire);
         loop {
-            assert!(
-                !ptr.is_null(),
-                "slot_at: index {} beyond allocated buffers",
-                index
-            );
+            assert!(!ptr.is_null(), "slot_at: index {} beyond allocated buffers", index);
             // SAFETY: overflow buffers, once installed, are never
             // freed while this FoldChain is live — Drop walks them
             // via &mut self. Acquire load pairs with the Release CAS
@@ -358,12 +349,7 @@ impl<H, R> FoldChain<H, R> {
             if ptr.is_null() {
                 let new_cap = covered;
                 let new_buf = Box::into_raw(Box::new(OverflowBuf::new(new_cap)));
-                match tail_next.compare_exchange(
-                    std::ptr::null_mut(),
-                    new_buf,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                ) {
+                match tail_next.compare_exchange(std::ptr::null_mut(), new_buf, Ordering::AcqRel, Ordering::Acquire) {
                     // SAFETY: CAS Ok transfers ownership of new_buf to
                     // `tail_next`; the box will be freed by Drop.
                     Ok(_) => {
@@ -436,14 +422,8 @@ mod tests {
     fn deliver_then_total() {
         let c = FoldChain::new(0i32);
         let s = c.append_slot();
-        assert_eq!(
-            c.deliver_and_sweep(s, 42, &SumFold),
-            None
-        ); // total unknown
-        assert_eq!(
-            c.set_total_and_sweep(&SumFold),
-            Some(42)
-        ); // set_total is last event
+        assert_eq!(c.deliver_and_sweep(s, 42, &SumFold), None); // total unknown
+        assert_eq!(c.set_total_and_sweep(&SumFold), Some(42)); // set_total is last event
     }
 
     #[test]
@@ -451,10 +431,7 @@ mod tests {
         let c = FoldChain::new(0i32);
         let s = c.append_slot();
         assert_eq!(c.set_total_and_sweep(&SumFold), None); // slot not filled
-        assert_eq!(
-            c.deliver_and_sweep(s, 42, &SumFold),
-            Some(42)
-        ); // deliver is last event
+        assert_eq!(c.deliver_and_sweep(s, 42, &SumFold), Some(42)); // deliver is last event
     }
 
     #[test]
@@ -466,10 +443,7 @@ mod tests {
         c.set_total_and_sweep(&SumFold);
         c.deliver_and_sweep(s0, 10, &SumFold);
         c.deliver_and_sweep(s1, 20, &SumFold);
-        assert_eq!(
-            c.deliver_and_sweep(s2, 30, &SumFold),
-            Some(60)
-        );
+        assert_eq!(c.deliver_and_sweep(s2, 30, &SumFold), Some(60));
     }
 
     #[test]
@@ -481,10 +455,7 @@ mod tests {
         c.set_total_and_sweep(&SumFold);
         c.deliver_and_sweep(s2, 30, &SumFold);
         c.deliver_and_sweep(s1, 20, &SumFold);
-        assert_eq!(
-            c.deliver_and_sweep(s0, 10, &SumFold),
-            Some(60)
-        );
+        assert_eq!(c.deliver_and_sweep(s0, 10, &SumFold), Some(60));
     }
 
     #[test]
@@ -495,10 +466,7 @@ mod tests {
         c.deliver_and_sweep(s0, 10, &SumFold);
         c.deliver_and_sweep(s1, 20, &SumFold);
         assert!(!c.is_done());
-        assert_eq!(
-            c.set_total_and_sweep(&SumFold),
-            Some(30)
-        );
+        assert_eq!(c.set_total_and_sweep(&SumFold), Some(30));
     }
 
     #[test]
@@ -535,11 +503,7 @@ mod tests {
             let r2 = t.join().unwrap();
 
             let result = r1.or(r2);
-            assert_eq!(
-                result,
-                Some(30),
-                "exactly one delivery must finalize"
-            );
+            assert_eq!(result, Some(30), "exactly one delivery must finalize");
         }
     }
 
@@ -548,10 +512,7 @@ mod tests {
         let c = FoldChain::new(0i32);
         let s = c.append_slot();
         c.set_total_and_sweep(&SumFold);
-        assert_eq!(
-            c.deliver_and_sweep(s, 42, &SumFold),
-            Some(42)
-        );
+        assert_eq!(c.deliver_and_sweep(s, 42, &SumFold), Some(42));
         assert!(c.is_done());
         assert_eq!(c.try_sweep::<()>(&SumFold), None);
     }

@@ -89,11 +89,7 @@ impl<T> SegmentedSlab<T> {
     pub fn alloc(&self, value: T) -> u32 {
         let idx = self.next.fetch_add(1, Ordering::Relaxed);
         let seg_idx = segment_of(idx);
-        debug_assert!(
-            seg_idx < MAX_SEGMENTS,
-            "segmented slab exhausted: {} elements",
-            idx
-        );
+        debug_assert!(seg_idx < MAX_SEGMENTS, "segmented slab exhausted: {} elements", idx);
         let segment = self.ensure_segment(seg_idx);
         // SAFETY: idx was just claimed via fetch_add, so this slot
         // is exclusively ours to initialize. No other writer sees it
@@ -270,10 +266,7 @@ mod tests {
         let all: Vec<Vec<u32>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
         for (t, indices) in all.iter().enumerate() {
             for (i, &idx) in indices.iter().enumerate() {
-                assert_eq!(
-                    unsafe { *slab.get_ref(idx) },
-                    t * 1000 + i
-                );
+                assert_eq!(unsafe { *slab.get_ref(idx) }, t * 1000 + i);
             }
         }
     }
@@ -300,12 +293,7 @@ mod tests {
             let mut sorted = indices.clone();
             sorted.sort();
             sorted.dedup();
-            assert_eq!(
-                sorted.len(),
-                4,
-                "duplicate indices: {:?}",
-                indices
-            );
+            assert_eq!(sorted.len(), 4, "duplicate indices: {:?}", indices);
         }
     }
 

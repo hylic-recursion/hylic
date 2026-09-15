@@ -97,10 +97,7 @@ pub(crate) fn dispatch<R>(state: &PoolState, job: &Job, body: impl FnOnce() -> R
     let _guard = state.dispatch_lock.lock().unwrap();
 
     // Publish: make job visible to workers
-    state.job_ptr.store(
-        job as *const Job as *mut (),
-        Ordering::Release,
-    );
+    state.job_ptr.store(job as *const Job as *mut (), Ordering::Release);
     state.wake.notify_all();
 
     // Body: caller participates in the fold

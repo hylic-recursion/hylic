@@ -69,22 +69,18 @@ impl<T> StealQueue<T> {
                 }
                 slot::RECLAIMED => {
                     // Publisher reclaimed. Advance top past this dead slot.
-                    let _ = self.top.0.compare_exchange_weak(
-                        t,
-                        t + 1,
-                        Ordering::SeqCst,
-                        Ordering::Relaxed,
-                    );
+                    let _ = self
+                        .top
+                        .0
+                        .compare_exchange_weak(t, t + 1, Ordering::SeqCst, Ordering::Relaxed);
                     continue;
                 }
                 slot::STOLEN => {
                     // Already stolen by another worker. Advance top.
-                    let _ = self.top.0.compare_exchange_weak(
-                        t,
-                        t + 1,
-                        Ordering::SeqCst,
-                        Ordering::Relaxed,
-                    );
+                    let _ = self
+                        .top
+                        .0
+                        .compare_exchange_weak(t, t + 1, Ordering::SeqCst, Ordering::Relaxed);
                     continue;
                 }
                 slot::AVAILABLE => {
@@ -92,12 +88,7 @@ impl<T> StealQueue<T> {
                     if self
                         .top
                         .0
-                        .compare_exchange_weak(
-                            t,
-                            t + 1,
-                            Ordering::SeqCst,
-                            Ordering::Relaxed,
-                        )
+                        .compare_exchange_weak(t, t + 1, Ordering::SeqCst, Ordering::Relaxed)
                         .is_err()
                     {
                         continue;
@@ -211,10 +202,7 @@ mod tests {
             match (reclaimed, stolen) {
                 (true, None) => {}      // publisher won
                 (false, Some(99)) => {} // worker won
-                other => panic!(
-                    "invalid: reclaimed={}, stolen={:?}",
-                    other.0, other.1
-                ),
+                other => panic!("invalid: reclaimed={}, stolen={:?}", other.0, other.1),
             }
         }
     }
@@ -283,9 +271,7 @@ mod tests {
 
         let q = Arc::new(StealQueue::new());
         let stolen_count = Arc::new(AtomicUsize::new(0));
-        let producers_done = Arc::new(std::sync::atomic::AtomicBool::new(
-            false,
-        ));
+        let producers_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let barrier = Arc::new(Barrier::new((n_prod + 2) as usize));
 
         let mut producers = Vec::new();
@@ -332,10 +318,7 @@ mod tests {
         while q.steal().is_some() {
             stolen_count.fetch_add(1, Ordering::Relaxed);
         }
-        assert_eq!(
-            stolen_count.load(Ordering::Relaxed),
-            total
-        );
+        assert_eq!(stolen_count.load(Ordering::Relaxed), total);
     }
 
     #[test]
@@ -359,10 +342,7 @@ mod tests {
 
         for (i, &pos) in positions.iter().enumerate() {
             if i % 2 == 0 {
-                assert!(
-                    q.try_reclaim(pos),
-                    "reclaim failed for {i}"
-                );
+                assert!(q.try_reclaim(pos), "reclaim failed for {i}");
             }
         }
 

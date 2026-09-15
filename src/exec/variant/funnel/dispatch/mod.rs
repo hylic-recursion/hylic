@@ -74,11 +74,7 @@ where
             wake_state,
         };
 
-        walk_cps(
-            &wctx,
-            root.clone(),
-            Cont::Root(&root_cell as *const RootCell<R>),
-        );
+        walk_cps(&wctx, root.clone(), Cont::Root(&root_cell as *const RootCell<R>));
 
         let mut spins = 0u64;
         while !root_cell.is_done() {
@@ -88,10 +84,7 @@ where
             } else {
                 spins += 1;
                 if spins > 10_000_000 {
-                    panic!(
-                        "run_fold hung: root_done={}",
-                        root_cell.is_done()
-                    );
+                    panic!("run_fold hung: root_done={}", root_cell.is_done());
                 }
                 std::hint::spin_loop();
             }

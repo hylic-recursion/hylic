@@ -202,13 +202,9 @@ where
         let lifted_treeish: Treeish<SeedNode<N>> = graph::treeish_visit(
             move |n: &SeedNode<N>, cb: &mut dyn FnMut(&SeedNode<N>)| match &n.inner {
                 SeedNodeInner::Node(node) => {
-                    base.visit(node, &mut |c: &N| {
-                        cb(&SeedNode::node(c.clone()))
-                    });
+                    base.visit(node, &mut |c: &N| cb(&SeedNode::node(c.clone())));
                 }
-                SeedNodeInner::EntryRoot => entry_seeds.visit(&(), &mut |s: &Seed| {
-                    cb(&SeedNode::node(sl_grow(s)))
-                }),
+                SeedNodeInner::EntryRoot => entry_seeds.visit(&(), &mut |s: &Seed| cb(&SeedNode::node(sl_grow(s)))),
             },
         );
 
@@ -261,13 +257,9 @@ where
         let lifted_treeish: local_edgy::Treeish<SeedNode<N>> = local_edgy::treeish_visit(
             move |n: &SeedNode<N>, cb: &mut dyn FnMut(&SeedNode<N>)| match &n.inner {
                 SeedNodeInner::Node(node) => {
-                    base.visit(node, &mut |c: &N| {
-                        cb(&SeedNode::node(c.clone()))
-                    });
+                    base.visit(node, &mut |c: &N| cb(&SeedNode::node(c.clone())));
                 }
-                SeedNodeInner::EntryRoot => entry_seeds.visit(&(), &mut |s: &Seed| {
-                    cb(&SeedNode::node(sl_grow(s)))
-                }),
+                SeedNodeInner::EntryRoot => entry_seeds.visit(&(), &mut |s: &Seed| cb(&SeedNode::node(sl_grow(s)))),
             },
         );
 

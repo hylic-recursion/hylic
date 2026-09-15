@@ -71,8 +71,8 @@ impl Shared {
         let mi = Arc::new(mi);
         let ma = Arc::new(ma);
         let mf = Arc::new(mf);
-        let fold_xform: <Shared as ShapeCapable<N>>::FoldXform<H, R, N, NewH, NewR> = Arc::new(
-            move |f: Fold<N, H, R>| -> Fold<N, NewH, NewR> {
+        let fold_xform: <Shared as ShapeCapable<N>>::FoldXform<H, R, N, NewH, NewR> =
+            Arc::new(move |f: Fold<N, H, R>| -> Fold<N, NewH, NewR> {
                 let mi = mi.clone();
                 let ma = ma.clone();
                 let mf = mf.clone();
@@ -86,12 +86,8 @@ impl Shared {
                     move |acc| (ma)(acc),
                     move |fin| (mf)(fin),
                 )
-            },
-        );
-        ShapeLift::new(
-            <Shared as ShapeCapable<N>>::identity_treeish_xform(),
-            fold_xform,
-        )
+            });
+        ShapeLift::new(<Shared as ShapeCapable<N>>::identity_treeish_xform(), fold_xform)
     }
     // ANCHOR_END: phases_lift
 }

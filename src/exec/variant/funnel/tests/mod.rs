@@ -18,9 +18,7 @@ use crate::domain::shared as dom;
 use crate::exec::ExecutorSpec;
 
 pub(super) fn n_threads() -> usize {
-    std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
 }
 
 // ── Shared tree types (same as hylo tests) ───────────
@@ -139,9 +137,7 @@ pub(super) fn with_exec<P: FunnelPolicy, R>(
     n_workers: usize,
     f: impl for<'s> FnOnce(&crate::exec::Exec<crate::domain::Shared, super::Session<'s, P>>) -> R,
 ) -> R {
-    Pool::with(n_workers, |pool| {
-        run_on_pool::<P, _>(pool, n_workers, f)
-    })
+    Pool::with(n_workers, |pool| run_on_pool::<P, _>(pool, n_workers, f))
 }
 
 pub(super) fn assert_matches_fused_with<P: FunnelPolicy>(tree: &N, n_workers: usize) {

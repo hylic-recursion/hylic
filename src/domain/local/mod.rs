@@ -150,7 +150,12 @@ where
     {
         <Self as FoldTransformsByRef<N, H, R>>::map_phases::<N, H, R, _, _, _>(
             self,
-            |init| Rc::new(crate::domain::fold_combinators::wrap_init(move |n: &N| init(n), wrapper)),
+            |init| {
+                Rc::new(crate::domain::fold_combinators::wrap_init(
+                    move |n: &N| init(n),
+                    wrapper,
+                ))
+            },
             |acc| acc,
             |fin| fin,
         )
@@ -164,12 +169,10 @@ where
             self,
             |init| init,
             |acc| {
-                Rc::new(
-                    crate::domain::fold_combinators::wrap_accumulate(
-                        move |h: &mut H, r: &R| acc(h, r),
-                        wrapper,
-                    ),
-                )
+                Rc::new(crate::domain::fold_combinators::wrap_accumulate(
+                    move |h: &mut H, r: &R| acc(h, r),
+                    wrapper,
+                ))
             },
             |fin| fin,
         )
@@ -183,7 +186,12 @@ where
             self,
             |init| init,
             |acc| acc,
-            |fin| Rc::new(crate::domain::fold_combinators::wrap_finalize(move |h: &H| fin(h), wrapper)),
+            |fin| {
+                Rc::new(crate::domain::fold_combinators::wrap_finalize(
+                    move |h: &H| fin(h),
+                    wrapper,
+                ))
+            },
         )
     }
 
@@ -204,10 +212,7 @@ where
     where
         R: Clone,
     {
-        self.map_r_bi(
-            move |x| (x.clone(), mapper(x)),
-            |x: &(R, RZip)| x.0.clone(),
-        )
+        self.map_r_bi(move |x| (x.clone(), mapper(x)), |x: &(R, RZip)| x.0.clone())
     }
 
     pub fn contramap_n<NewN: 'static>(&self, f: impl Fn(&NewN) -> N + 'static) -> Fold<NewN, H, R> {

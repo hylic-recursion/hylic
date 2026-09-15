@@ -54,11 +54,7 @@ impl<H, R> ChainNode<H, R> {
         // SAFETY: take_parent_cont is called exactly once per ChainNode
         // — from finalize_chain at the node's finalization point. No
         // other worker touches parent_cont after construction.
-        unsafe {
-            (*self.parent_cont.get())
-                .take()
-                .expect("parent cont already taken")
-        }
+        unsafe { (*self.parent_cont.get()).take().expect("parent cont already taken") }
     }
 }
 

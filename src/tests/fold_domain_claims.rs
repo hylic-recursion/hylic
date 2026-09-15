@@ -17,31 +17,21 @@ fn local_fold_wrap_init_accepts_non_send_capture() {
     // Capture Rc<RefCell<…>> — definitively not Send+Sync.
     let counter: Rc<RefCell<u64>> = Rc::new(RefCell::new(0));
 
-    let base = local::fold(
-        |n: &u64| *n,
-        |h: &mut u64, c: &u64| *h += c,
-        |h: &u64| *h,
-    );
+    let base = local::fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
 
     // wrap_init's wrapper captures counter. Works on Local.
     let counter_for_wrap = counter.clone();
-    let wrapped = base.wrap_init(
-        move |n: &u64, orig: &dyn Fn(&u64) -> u64| {
-            *counter_for_wrap.borrow_mut() += 1;
-            orig(n)
-        },
-    );
+    let wrapped = base.wrap_init(move |n: &u64, orig: &dyn Fn(&u64) -> u64| {
+        *counter_for_wrap.borrow_mut() += 1;
+        orig(n)
+    });
 
     // Drive it manually (no pipeline, no executor — just Fold-level check).
     let h0 = wrapped.init(&5);
     let h1 = wrapped.init(&10);
     assert_eq!(h0, 5);
     assert_eq!(h1, 10);
-    assert_eq!(
-        *counter.borrow(),
-        2,
-        "wrapper fired twice"
-    );
+    assert_eq!(*counter.borrow(), 2, "wrapper fired twice");
 }
 
 #[test]
@@ -50,11 +40,7 @@ fn local_fold_contramap_accepts_non_send_capture() {
 
     let tag: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
 
-    let base = local::fold(
-        |n: &u64| *n,
-        |h: &mut u64, c: &u64| *h += c,
-        |h: &u64| *h,
-    );
+    let base = local::fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
 
     let tag_for_contra = tag.clone();
     // contramap accepts a non-Send closure under Local.
@@ -76,20 +62,14 @@ fn owned_fold_wrap_finalize_with_non_send_state_moves_in() {
     // capture non-Send state freely.
     let trace: Rc<RefCell<Vec<u64>>> = Rc::new(RefCell::new(Vec::new()));
 
-    let base = owned::fold(
-        |n: &u64| *n,
-        |h: &mut u64, c: &u64| *h += c,
-        |h: &u64| *h,
-    );
+    let base = owned::fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
 
     let trace_for_wrap = trace.clone();
-    let wrapped = base.wrap_finalize(
-        move |h: &u64, orig: &dyn Fn(&u64) -> u64| {
-            let r = orig(h);
-            trace_for_wrap.borrow_mut().push(r);
-            r
-        },
-    );
+    let wrapped = base.wrap_finalize(move |h: &u64, orig: &dyn Fn(&u64) -> u64| {
+        let r = orig(h);
+        trace_for_wrap.borrow_mut().push(r);
+        r
+    });
 
     let h = wrapped.init(&7);
     let r = wrapped.finalize(&h);
@@ -103,11 +83,7 @@ fn owned_fold_contramap_consumes_and_accepts_non_send() {
 
     let shared_counter: Rc<RefCell<u64>> = Rc::new(RefCell::new(0));
 
-    let base = owned::fold(
-        |n: &u64| *n,
-        |h: &mut u64, c: &u64| *h += c,
-        |h: &u64| *h,
-    );
+    let base = owned::fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
 
     // Owned's contramap consumes self.
     let counter_for_contra = shared_counter.clone();
@@ -128,11 +104,7 @@ fn local_fold_full_pipeline_non_send_captures() {
 
     let visits: Rc<RefCell<Vec<u64>>> = Rc::new(RefCell::new(Vec::new()));
 
-    let base = local::fold(
-        |n: &u64| *n,
-        |h: &mut u64, c: &u64| *h += c,
-        |h: &u64| *h,
-    );
+    let base = local::fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
 
     let v1 = visits.clone();
     let wrapped_init = base.wrap_init(move |n, orig| {
@@ -141,22 +113,17 @@ fn local_fold_full_pipeline_non_send_captures() {
     });
 
     let v2 = visits.clone();
-    let wrapped_fin = wrapped_init.wrap_finalize(
-        move |h: &u64, orig: &dyn Fn(&u64) -> u64| {
-            let r = orig(h);
-            v2.borrow_mut().push(r * 100);
-            r
-        },
-    );
+    let wrapped_fin = wrapped_init.wrap_finalize(move |h: &u64, orig: &dyn Fn(&u64) -> u64| {
+        let r = orig(h);
+        v2.borrow_mut().push(r * 100);
+        r
+    });
 
     let h = wrapped_fin.init(&3);
     let r = wrapped_fin.finalize(&h);
     assert_eq!(h, 13); // 3 + 10 via wrap_init
     assert_eq!(r, 13); // identity finalize + side effect
-    assert_eq!(
-        visits.borrow().as_slice(),
-        &[3u64, 1300]
-    );
+    assert_eq!(visits.borrow().as_slice(), &[3u64, 1300]);
 }
 
 #[test]
@@ -174,19 +141,11 @@ fn local_fold_transforms_byref_trait_object_imported() {
         f
     }
 
-    let base: local::Fold<u64, u64, u64> = local::fold(
-        |n: &u64| *n,
-        |h: &mut u64, c: &u64| *h += c,
-        |h: &u64| *h,
-    );
+    let base: local::Fold<u64, u64, u64> = local::fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
     let _as_trait: local::Fold<u64, u64, u64> = generic_wrap(base);
 
     // Also verify map_phases directly.
-    let base2: local::Fold<u64, u64, u64> = local::fold(
-        |n: &u64| *n,
-        |h: &mut u64, c: &u64| *h += c,
-        |h: &u64| *h,
-    );
+    let base2: local::Fold<u64, u64, u64> = local::fold(|n: &u64| *n, |h: &mut u64, c: &u64| *h += c, |h: &u64| *h);
     let reshaped: local::Fold<u64, u64, u64> =
         <local::Fold<u64, u64, u64> as FoldTransformsByRef<u64, u64, u64>>::map_phases::<u64, u64, u64, _, _, _>(
             &base2,

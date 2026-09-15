@@ -26,10 +26,7 @@ where
     sfold::fold(
         |heap: &ExplainerHeap<N, H, R>| {
             let n = heap.transitions.len();
-            format!(
-                "{:?} ({n} children) => {:?}",
-                heap.node, heap.working_heap
-            )
+            format!("{:?} ({n} children) => {:?}", heap.node, heap.working_heap)
         },
         |_h: &mut String, _c: &String| { /* formatter is leaf per node */ },
         |h: &String| h.clone(),
@@ -44,20 +41,14 @@ where
 {
     sfold::fold(
         |heap: &ExplainerHeap<N, H, R>| {
-            let mut s = format!(
-                "node={:?}\n  initial_heap={:?}\n",
-                heap.node, heap.initial_heap
-            );
+            let mut s = format!("node={:?}\n  initial_heap={:?}\n", heap.node, heap.initial_heap);
             for (i, step) in heap.transitions.iter().enumerate() {
                 s.push_str(&format!(
                     "  step[{i}]: in={:?}, after={:?}\n",
                     step.incoming_result, step.resulting_heap,
                 ));
             }
-            s.push_str(&format!(
-                "  final_heap={:?}",
-                heap.working_heap
-            ));
+            s.push_str(&format!("  final_heap={:?}", heap.working_heap));
             s
         },
         |_h: &mut String, _c: &String| {},
@@ -72,12 +63,7 @@ where
     R: Clone + Debug + Send + Sync + 'static,
 {
     sfold::fold(
-        |heap: &ExplainerHeap<N, H, R>| {
-            format!(
-                "{:?} => {:?}",
-                heap.node, heap.working_heap
-            )
-        },
+        |heap: &ExplainerHeap<N, H, R>| format!("{:?} => {:?}", heap.node, heap.working_heap),
         |_h: &mut String, _c: &String| {},
         |h: &String| h.clone(),
     )
@@ -99,10 +85,7 @@ where
                     step.incoming_result, step.resulting_heap,
                 ));
             }
-            s.push_str(&format!(
-                "{pad}→ {:?}",
-                heap.working_heap
-            ));
+            s.push_str(&format!("{pad}→ {:?}", heap.working_heap));
             s
         },
         |_h: &mut String, _c: &String| {},

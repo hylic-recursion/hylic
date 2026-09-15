@@ -56,9 +56,7 @@ impl WorkStealing for Shared {
         store: &'a Self::Store<N, H, R>,
         _worker_idx: usize,
     ) -> Self::Handle<'a, N, H, R> {
-        SharedHandle {
-            queue: &store.queue,
-        }
+        SharedHandle { queue: &store.queue }
     }
 }
 

@@ -55,8 +55,8 @@ impl Local {
         let mi = Rc::new(mi);
         let ma = Rc::new(ma);
         let mf = Rc::new(mf);
-        let fold_xform: <Local as ShapeCapable<N>>::FoldXform<H, R, N, NewH, NewR> = Rc::new(
-            move |f: Fold<N, H, R>| -> Fold<N, NewH, NewR> {
+        let fold_xform: <Local as ShapeCapable<N>>::FoldXform<H, R, N, NewH, NewR> =
+            Rc::new(move |f: Fold<N, H, R>| -> Fold<N, NewH, NewR> {
                 let mi = mi.clone();
                 let ma = ma.clone();
                 let mf = mf.clone();
@@ -67,12 +67,8 @@ impl Local {
                     move |acc| (ma)(acc),
                     move |fin| (mf)(fin),
                 )
-            },
-        );
-        ShapeLift::new(
-            <Local as ShapeCapable<N>>::identity_treeish_xform(),
-            fold_xform,
-        )
+            });
+        ShapeLift::new(<Local as ShapeCapable<N>>::identity_treeish_xform(), fold_xform)
     }
 }
 
@@ -89,10 +85,7 @@ impl Local {
             let mt = mt.clone();
             Rc::new(move |g: &Edgy<N, N>| (mt)(g.clone()))
         };
-        ShapeLift::new(
-            treeish_xform,
-            <Local as ShapeCapable<N>>::identity_fold_xform::<H, R>(),
-        )
+        ShapeLift::new(treeish_xform, <Local as ShapeCapable<N>>::identity_fold_xform::<H, R>())
     }
 }
 

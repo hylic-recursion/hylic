@@ -47,10 +47,7 @@ impl<P: FunnelPolicy> Copy for Spec<P> {}
 impl<P: FunnelPolicy> std::fmt::Debug for Spec<P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Spec")
-            .field(
-                "default_pool_size",
-                &self.default_pool_size,
-            )
+            .field("default_pool_size", &self.default_pool_size)
             .finish()
     }
 }
@@ -69,9 +66,7 @@ impl Spec<policy::Default> {
     pub fn default(n_workers: usize) -> Self {
         Spec {
             default_pool_size: n_workers,
-            queue: queue::per_worker::PerWorkerSpec {
-                deque_capacity: 4096,
-            },
+            queue: queue::per_worker::PerWorkerSpec { deque_capacity: 4096 },
             accumulate: accumulate::on_finalize::OnFinalizeSpec,
             wake: wake::every_push::EveryPushSpec,
         }
@@ -130,9 +125,7 @@ impl Spec<policy::StreamingWide> {
 impl Spec<policy::DeepNarrow> {
     pub fn for_deep_narrow(n_workers: usize) -> Self {
         Spec::default(n_workers)
-            .with_queue::<queue::PerWorker>(queue::per_worker::PerWorkerSpec {
-                deque_capacity: 2048,
-            })
+            .with_queue::<queue::PerWorker>(queue::per_worker::PerWorkerSpec { deque_capacity: 2048 })
             .with_wake::<wake::EveryK<2>>(wake::every_k::EveryKSpec)
     }
 }
@@ -167,9 +160,7 @@ impl<P: FunnelPolicy> ExecutorSpec for Spec<P> {
     }
 
     fn with_session<R>(&self, f: impl for<'s> FnOnce(&Session<'s, P>) -> R) -> R {
-        Pool::with(self.default_pool_size, |pool| {
-            f(&(*self).attach(pool))
-        })
+        Pool::with(self.default_pool_size, |pool| f(&(*self).attach(pool)))
     }
 }
 
@@ -204,13 +195,7 @@ where
     G: crate::ops::TreeOps<N> + Send + Sync + 'static,
 {
     fn run<H: 'static>(&self, fold: &D::Fold<H, R>, graph: &G, root: &N) -> R {
-        dispatch::run_fold::<_, _, _, _, _, P>(
-            fold,
-            graph,
-            root,
-            self.pool_state,
-            &self.spec,
-        )
+        dispatch::run_fold::<_, _, _, _, _, P>(fold, graph, root, self.pool_state, &self.spec)
     }
 }
 

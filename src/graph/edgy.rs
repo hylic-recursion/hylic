@@ -100,31 +100,27 @@ where
         F: Fn(&NewNodeT) -> Either<NodeT, Vec<EdgeT>> + Send + Sync + 'static,
     {
         self.map_endpoints(move |inner| {
-            Arc::new(
-                move |n: &NewNodeT, cb: &mut dyn FnMut(&EdgeT)| match transform(n) {
-                    Either::Left(node) => inner(&node, cb),
-                    Either::Right(edges) => {
-                        for e in &edges {
-                            cb(e);
-                        }
+            Arc::new(move |n: &NewNodeT, cb: &mut dyn FnMut(&EdgeT)| match transform(n) {
+                Either::Left(node) => inner(&node, cb),
+                Either::Right(edges) => {
+                    for e in &edges {
+                        cb(e);
                     }
-                },
-            )
+                }
+            })
         })
     }
     // ANCHOR_END: edgy_contramap_or
 
     pub fn filter(&self, pred: impl Fn(&EdgeT) -> bool + Send + Sync + 'static) -> Self {
         self.map_endpoints(move |inner| {
-            Arc::new(
-                move |n: &NodeT, cb: &mut dyn FnMut(&EdgeT)| {
-                    inner(n, &mut |e: &EdgeT| {
-                        if pred(e) {
-                            cb(e);
-                        }
-                    })
-                },
-            )
+            Arc::new(move |n: &NodeT, cb: &mut dyn FnMut(&EdgeT)| {
+                inner(n, &mut |e: &EdgeT| {
+                    if pred(e) {
+                        cb(e);
+                    }
+                })
+            })
         })
     }
 }
@@ -214,13 +210,11 @@ pub fn treeish_visit<NodeT>(func: impl Fn(&NodeT, &mut dyn FnMut(&NodeT)) + Send
 
 /// Compat: Vec-returning constructor, wraps into callback internally.
 pub fn edgy<NodeT, EdgeT>(func: impl Fn(&NodeT) -> Vec<EdgeT> + Send + Sync + 'static) -> Edgy<NodeT, EdgeT> {
-    edgy_visit(
-        move |n: &NodeT, cb: &mut dyn FnMut(&EdgeT)| {
-            for e in &func(n) {
-                cb(e);
-            }
-        },
-    )
+    edgy_visit(move |n: &NodeT, cb: &mut dyn FnMut(&EdgeT)| {
+        for e in &func(n) {
+            cb(e);
+        }
+    })
 }
 
 pub fn treeish<NodeT>(func: impl Fn(&NodeT) -> Vec<NodeT> + Send + Sync + 'static) -> Treeish<NodeT> {
@@ -232,11 +226,9 @@ pub fn treeish_from<N>(accessor: impl Fn(&N) -> &[N] + Send + Sync + 'static) ->
 where
     N: 'static,
 {
-    treeish_visit(
-        move |node: &N, cb: &mut dyn FnMut(&N)| {
-            for child in accessor(node) {
-                cb(child);
-            }
-        },
-    )
+    treeish_visit(move |node: &N, cb: &mut dyn FnMut(&N)| {
+        for child in accessor(node) {
+            cb(child);
+        }
+    })
 }

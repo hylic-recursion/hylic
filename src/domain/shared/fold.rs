@@ -140,12 +140,7 @@ where
     {
         <Self as FoldTransformsByRef<N, H, R>>::map_phases::<N, H, R, _, _, _>(
             self,
-            |init| {
-                Arc::new(combinators::wrap_init(
-                    move |n: &N| init(n),
-                    wrapper,
-                ))
-            },
+            |init| Arc::new(combinators::wrap_init(move |n: &N| init(n), wrapper)),
             |acc| acc,
             |fin| fin,
         )
@@ -158,12 +153,7 @@ where
         <Self as FoldTransformsByRef<N, H, R>>::map_phases::<N, H, R, _, _, _>(
             self,
             |init| init,
-            |acc| {
-                Arc::new(combinators::wrap_accumulate(
-                    move |h: &mut H, r: &R| acc(h, r),
-                    wrapper,
-                ))
-            },
+            |acc| Arc::new(combinators::wrap_accumulate(move |h: &mut H, r: &R| acc(h, r), wrapper)),
             |fin| fin,
         )
     }
@@ -176,12 +166,7 @@ where
             self,
             |init| init,
             |acc| acc,
-            |fin| {
-                Arc::new(combinators::wrap_finalize(
-                    move |h: &H| fin(h),
-                    wrapper,
-                ))
-            },
+            |fin| Arc::new(combinators::wrap_finalize(move |h: &H| fin(h), wrapper)),
         )
     }
 
@@ -207,10 +192,7 @@ where
         RZip: 'static,
         MapF: Fn(&R) -> RZip + Send + Sync + 'static,
     {
-        self.map_r_bi(
-            move |x| (x.clone(), mapper(x)),
-            |x: &(R, RZip)| x.0.clone(),
-        )
+        self.map_r_bi(move |x| (x.clone(), mapper(x)), |x: &(R, RZip)| x.0.clone())
     }
 
     pub fn contramap_n<NewN: 'static>(&self, f: impl Fn(&NewN) -> N + Send + Sync + 'static) -> Fold<NewN, H, R> {

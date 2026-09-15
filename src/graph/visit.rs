@@ -115,20 +115,14 @@ mod tests {
     #[test]
     fn visit_chain() {
         let data = vec![1, 2, 3, 4, 5];
-        let result = visit_slice(&data)
-            .map(|x| x * 2)
-            .filter(|x| *x > 4)
-            .collect_vec();
+        let result = visit_slice(&data).map(|x| x * 2).filter(|x| *x > 4).collect_vec();
         assert_eq!(result, vec![6, 8, 10]);
     }
 
     #[test]
     fn visit_fold() {
         let data = vec![1, 2, 3, 4];
-        assert_eq!(
-            visit_slice(&data).fold(0, |acc, x| acc + x),
-            10
-        );
+        assert_eq!(visit_slice(&data).fold(0, |acc, x| acc + x), 10);
     }
 
     #[test]

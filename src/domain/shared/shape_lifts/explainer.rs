@@ -70,10 +70,7 @@ impl Shared {
                     },
                 )
             });
-        ShapeLift::new(
-            <Shared as ShapeCapable<N>>::identity_treeish_xform(),
-            fold_xform,
-        )
+        ShapeLift::new(<Shared as ShapeCapable<N>>::identity_treeish_xform(), fold_xform)
     }
 
     /// Whole-tree Explainer: MapH = ExplainerHeap wrapping the
@@ -100,10 +97,7 @@ impl Shared {
             sfold::fold(
                 move |n: &N| ExplainerHeap::new(n.clone(), f1.init(n)),
                 move |heap: &mut ExplainerHeap<N, H, ExplainerResult<N, H, R>>, child: &ExplainerResult<N, H, R>| {
-                    f2.accumulate(
-                        &mut heap.working_heap,
-                        &child.orig_result,
-                    );
+                    f2.accumulate(&mut heap.working_heap, &child.orig_result);
                     heap.transitions.push(ExplainerStep {
                         incoming_result: child.clone(),
                         resulting_heap: heap.working_heap.clone(),
@@ -115,10 +109,7 @@ impl Shared {
                 },
             )
         });
-        ShapeLift::new(
-            <Shared as ShapeCapable<N>>::identity_treeish_xform(),
-            fold_xform,
-        )
+        ShapeLift::new(<Shared as ShapeCapable<N>>::identity_treeish_xform(), fold_xform)
     }
     // ANCHOR_END: explainer_lift_ctor
 }

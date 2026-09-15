@@ -75,12 +75,6 @@ fn main() {
     // Run sequentially under the Fused executor.
     let total: u64 = dom::FUSED.run(&sum, &structure, &root);
 
-    println!(
-        "Total size of '{}': {} bytes",
-        root.name, total
-    );
-    assert_eq!(
-        total,
-        4_096 + 8_192 + 12_288 + 6_144 + 2_048 + 4_096 + 1_024
-    );
+    println!("Total size of '{}': {} bytes", root.name, total);
+    assert_eq!(total, 4_096 + 8_192 + 12_288 + 6_144 + 2_048 + 4_096 + 1_024);
 }

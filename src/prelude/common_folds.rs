@@ -38,11 +38,7 @@ pub fn pretty_print<N: Clone + 'static>(
             return label;
         }
         let children = heap.childresults.join(",\n");
-        format!(
-            "{}[\n{}\n]",
-            label,
-            push_indent(&children, "  ")
-        )
+        format!("{}[\n{}\n]", label, push_indent(&children, "  "))
     };
     let fold = vec_fold(format);
     exec.run(&fold, graph, root)

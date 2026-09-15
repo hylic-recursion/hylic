@@ -51,8 +51,6 @@ where
         fold: <D as Domain<N>>::Fold<H, R>,
         cont: impl FnOnce(<D as Domain<L2::N2>>::Graph<L2::N2>, <D as Domain<L2::N2>>::Fold<L2::MapH, L2::MapR>) -> T,
     ) -> T {
-        self.inner.apply(treeish, fold, |t1, f1| {
-            self.outer.apply(t1, f1, cont)
-        })
+        self.inner.apply(treeish, fold, |t1, f1| self.outer.apply(t1, f1, cont))
     }
 }

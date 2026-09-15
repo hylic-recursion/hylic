@@ -58,9 +58,7 @@ impl<N> TreeFormatCfg<N> {
     {
         let original_format_n = self.format_n.clone();
         TreeFormatCfg {
-            format_n: Arc::from(f(Box::new(move |n: &N| {
-                (original_format_n)(n)
-            }))),
+            format_n: Arc::from(f(Box::new(move |n: &N| (original_format_n)(n)))),
             separator: self.separator.clone(),
             join_left_str: self.join_left_str.clone(),
             join_right_str: self.join_right_str.clone(),

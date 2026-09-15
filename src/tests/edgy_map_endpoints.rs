@@ -5,18 +5,16 @@ use std::sync::Arc;
 
 fn basic_edgy() -> Edgy<u64, u64> {
     // 0 → {1, 2}; 1 → {3}; others empty.
-    edgy_visit(
-        |n: &u64, cb: &mut dyn FnMut(&u64)| match *n {
-            0 => {
-                cb(&1);
-                cb(&2);
-            }
-            1 => {
-                cb(&3);
-            }
-            _ => {}
-        },
-    )
+    edgy_visit(|n: &u64, cb: &mut dyn FnMut(&u64)| match *n {
+        0 => {
+            cb(&1);
+            cb(&2);
+        }
+        1 => {
+            cb(&3);
+        }
+        _ => {}
+    })
 }
 
 #[test]
@@ -41,10 +39,7 @@ fn map_endpoints_transforms_nodes() {
     let stringed: Edgy<String, u64> = basic_edgy().map_endpoints(|inner| {
         Arc::new(move |s: &String, cb: &mut dyn FnMut(&u64)| inner(&s.parse::<u64>().unwrap(), cb))
     });
-    assert_eq!(
-        stringed.apply(&"0".to_string()),
-        vec![1, 2]
-    );
+    assert_eq!(stringed.apply(&"0".to_string()), vec![1, 2]);
 }
 
 #[test]
@@ -54,17 +49,11 @@ fn sugars_delegate_to_map_endpoints() {
 
     // map: E → String
     let mapped = e.map(|x: &u64| format!("{x}"));
-    assert_eq!(
-        mapped.apply(&0),
-        vec!["1".to_string(), "2".to_string()]
-    );
+    assert_eq!(mapped.apply(&0), vec!["1".to_string(), "2".to_string()]);
 
     // contramap: newN → u64
     let contra = e.contramap(|s: &String| s.parse::<u64>().unwrap());
-    assert_eq!(
-        contra.apply(&"0".to_string()),
-        vec![1, 2]
-    );
+    assert_eq!(contra.apply(&"0".to_string()), vec![1, 2]);
 
     // filter
     let filtered = basic_edgy().filter(|x: &u64| *x != 2);

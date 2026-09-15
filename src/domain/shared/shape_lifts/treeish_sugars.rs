@@ -77,9 +77,7 @@ impl Shared {
                         cached.clone()
                     } else {
                         let mut collected: Vec<N> = Vec::new();
-                        g.visit(n, &mut |c: &N| {
-                            collected.push(c.clone())
-                        });
+                        g.visit(n, &mut |c: &N| collected.push(c.clone()));
                         cache_g.insert(k, collected.clone());
                         collected
                     }

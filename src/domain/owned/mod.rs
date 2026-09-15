@@ -176,10 +176,7 @@ impl<N: 'static, H: 'static, R: 'static> Fold<N, H, R> {
     where
         R: Clone,
     {
-        self.map_r_bi(
-            move |x| (x.clone(), mapper(x)),
-            |x: &(R, RZip)| x.0.clone(),
-        )
+        self.map_r_bi(move |x| (x.clone(), mapper(x)), |x: &(R, RZip)| x.0.clone())
     }
 
     pub fn contramap_n<NewN: 'static>(self, f: impl Fn(&NewN) -> N + 'static) -> Fold<NewN, H, R> {

@@ -63,13 +63,11 @@ fn matches_fused_pwa() {
 fn adjacency_list_noop_impl<P: FunnelPolicy>() {
     let adj = gen_adj(200, 8);
     let ch = adj.clone();
-    let treeish = crate::graph::treeish_visit(
-        move |n: &usize, cb: &mut dyn FnMut(&usize)| {
-            for &child in &ch[*n] {
-                cb(&child);
-            }
-        },
-    );
+    let treeish = crate::graph::treeish_visit(move |n: &usize, cb: &mut dyn FnMut(&usize)| {
+        for &child in &ch[*n] {
+            cb(&child);
+        }
+    });
     let fold = dom::fold(
         |_: &usize| 0u64,
         |h: &mut u64, c: &u64| {
@@ -79,10 +77,7 @@ fn adjacency_list_noop_impl<P: FunnelPolicy>() {
     );
     let expected = dom::FUSED.run(&fold, &treeish, &0usize);
     with_exec::<P, _>(n_threads(), |exec| {
-        assert_eq!(
-            exec.run(&fold, &treeish, &0usize),
-            expected
-        );
+        assert_eq!(exec.run(&fold, &treeish, &0usize), expected);
     });
 }
 
@@ -107,11 +102,7 @@ fn wide_tree_stress_impl<P: FunnelPolicy>() {
     Pool::with(nt, |pool| {
         for i in 0..500 {
             run_on_pool::<P, _>(pool, nt, |exec| {
-                assert_eq!(
-                    exec.run(&fold, &graph, &tree),
-                    expected,
-                    "iteration {i}"
-                );
+                assert_eq!(exec.run(&fold, &graph, &tree), expected, "iteration {i}");
             });
         }
     });
