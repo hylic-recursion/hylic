@@ -41,6 +41,9 @@ pub(crate) struct PoolState {
     /// Threads currently between loading job_ptr and returning from
     /// the job call. dispatch waits for this to reach 0 before returning.
     pub in_job: AtomicU32,
+    /// A worker unwound out of a job. Its queue may still hold tasks nobody
+    /// will pop, so the pool serves no further fold.
+    pub poisoned: AtomicBool,
     pub n_threads: usize,
     pub dispatch_lock: Mutex<()>,
 }
@@ -53,6 +56,7 @@ impl PoolState {
             job_ptr: AtomicPtr::new(std::ptr::null_mut()),
             wake: EventCount::new(),
             in_job: AtomicU32::new(0),
+            poisoned: AtomicBool::new(false),
             n_threads,
             dispatch_lock: Mutex::new(()),
         }
@@ -69,6 +73,10 @@ pub struct Pool<'scope> {
 
 impl Pool<'_> {
     /// Scoped pool: spawns `n_workers` threads, calls `f`, joins all threads.
+    ///
+    /// The workers are told to leave when `f` returns, unwinding included:
+    /// `thread::scope` joins every worker before it propagates a panic, and a
+    /// parked worker only leaves on `shutdown`.
     pub fn with<R>(n_workers: usize, f: impl for<'s> FnOnce(&Pool<'s>) -> R) -> R {
         let state = PoolState::new(n_workers);
         std::thread::scope(|s| {
@@ -76,10 +84,8 @@ impl Pool<'_> {
                 let state_ref = &state;
                 s.spawn(move || pool_thread(state_ref, i));
             }
-            let result = f(&Pool { state: &state });
-            state.shutdown.store(true, Ordering::Release);
-            state.wake.notify_all();
-            result
+            let _leaving = Shutdown(&state);
+            f(&Pool { state: &state })
         })
     }
 
@@ -89,40 +95,74 @@ impl Pool<'_> {
     }
 }
 
+/// Sets `shutdown` and wakes every worker when dropped.
+struct Shutdown<'a>(&'a PoolState);
+
+impl Drop for Shutdown<'_> {
+    fn drop(&mut self) {
+        self.0.shutdown.store(true, Ordering::Release);
+        self.0.wake.notify_all();
+    }
+}
+
+/// Decrements `in_job` when dropped, so a worker that unwinds out of a job
+/// still leaves the job region; a worker that unwinds poisons the pool.
+struct Leaving<'a>(&'a PoolState);
+
+impl Drop for Leaving<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.poisoned.store(true, Ordering::Release);
+        }
+        self.0.in_job.fetch_sub(1, Ordering::Release);
+    }
+}
+
+/// Seals the job and waits for every worker to leave it when dropped, so
+/// the stack-local `Job` and fold state outlive every reference to them,
+/// unwinding included.
+struct Sealing<'a>(&'a PoolState);
+
+impl Drop for Sealing<'_> {
+    fn drop(&mut self) {
+        self.0.job_ptr.store(std::ptr::null_mut(), Ordering::Release);
+
+        let mut spins = 0u32;
+        while self.0.in_job.load(Ordering::Acquire) > 0 {
+            spins += 1;
+            if spins > 5_000_000 && !std::thread::panicking() {
+                panic!(
+                    "dispatch latch: {} threads still in job region",
+                    self.0.in_job.load(Ordering::Relaxed)
+                );
+            }
+            std::hint::spin_loop();
+        }
+    }
+}
+
 // ANCHOR: dispatch
 // CPS lifecycle: publish → body → seal → latch.
 // The body just does fold work and returns a result.
 // All pool-thread synchronization is dispatch's responsibility.
 pub(crate) fn dispatch<R>(state: &PoolState, job: &Job, body: impl FnOnce() -> R) -> R {
     let _guard = state.dispatch_lock.lock().unwrap();
+    if state.poisoned.load(Ordering::Acquire) {
+        panic!("the pool lost a worker to a panic and serves no further fold");
+    }
+
+    // Seal, then latch, when the body returns or unwinds: in_job brackets
+    // the entire load-job_ptr → call-worker_entry → return sequence, so
+    // in_job==0 guarantees no thread holds a reference to the stack-local
+    // Job or FoldState.
+    let _sealing = Sealing(state);
 
     // Publish: make job visible to workers
     state.job_ptr.store(job as *const Job as *mut (), Ordering::Release);
     state.wake.notify_all();
 
     // Body: caller participates in the fold
-    let result = body();
-
-    // Seal: prevent new workers from entering
-    state.job_ptr.store(std::ptr::null_mut(), Ordering::Release);
-
-    // Latch: wait for all workers to leave the job region in pool_thread.
-    // in_job brackets the entire load-job_ptr → call-worker_entry → return
-    // sequence, so in_job==0 guarantees no thread holds a reference to
-    // the stack-local Job or FoldState.
-    let mut spins = 0u32;
-    while state.in_job.load(Ordering::Acquire) > 0 {
-        spins += 1;
-        if spins > 5_000_000 {
-            panic!(
-                "dispatch latch: {} threads still in job region",
-                state.in_job.load(Ordering::Relaxed)
-            );
-        }
-        std::hint::spin_loop();
-    }
-
-    result
+    body()
 }
 // ANCHOR_END: dispatch
 
@@ -146,6 +186,7 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
         // the Job/FoldState on the stack) while any thread is between
         // loading job_ptr and finishing the job call.
         state.in_job.fetch_add(1, Ordering::Acquire);
+        let _leaving = Leaving(state);
         let ptr = state.job_ptr.load(Ordering::Acquire);
         if !ptr.is_null() {
             // SAFETY: non-null ptr was published by dispatch, which
@@ -163,7 +204,6 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
                 (job.call)(job.data, thread_idx);
             }
         }
-        state.in_job.fetch_sub(1, Ordering::Release);
     }
 }
 // ANCHOR_END: pool_thread

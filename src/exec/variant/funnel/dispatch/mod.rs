@@ -16,7 +16,20 @@ use super::policy::wake::WakeStrategy;
 use super::pool::{Job, PoolState, dispatch};
 use crate::ops::{FoldOps, TreeOps};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, AtomicU32};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+/// Ends the fold for the workers when the caller unwinds: they leave
+/// `worker_loop` on `fold_done`, and they are parked until woken.
+struct Finishing<'a>(&'a FoldView<'a>);
+
+impl Drop for Finishing<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.fold_done.store(true, Ordering::Release);
+            self.0.event().notify_all();
+        }
+    }
+}
 
 // ANCHOR: run_fold
 pub(crate) fn run_fold<N, H, R, F, G, P: FunnelPolicy>(
@@ -65,6 +78,7 @@ where
     };
 
     dispatch(pool_state, &job, || {
+        let _finishing = Finishing(&view);
         let caller_idx = view.n_workers;
         let handle = P::Queue::handle(&store, caller_idx);
         let wake_state = Cell::new(P::Wake::init_state(&spec.wake));
@@ -82,6 +96,9 @@ where
                 execute_task(&wctx, task);
                 spins = 0;
             } else {
+                if pool_state.poisoned.load(Ordering::Acquire) {
+                    panic!("a worker panicked; the fold cannot complete");
+                }
                 spins += 1;
                 if spins > 10_000_000 {
                     panic!("run_fold hung: root_done={}", root_cell.is_done());
