@@ -1,0 +1,10 @@
+[package]
+name = "poc-2-cps-sugar-dispatch"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[workspace]
