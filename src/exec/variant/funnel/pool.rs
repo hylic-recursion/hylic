@@ -170,3 +170,65 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
     }
 }
 // ANCHOR_END: pool_thread
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    struct LiveFlag {
+        alive: AtomicBool,
+        violations: AtomicUsize,
+    }
+
+    unsafe fn check_live(data: *const (), _thread_idx: usize) {
+        let flag = unsafe { &*(data as *const LiveFlag) };
+        if !flag.alive.load(Ordering::Acquire) {
+            flag.violations.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Regression test for #1: verifies that `dispatch` cannot return (allowing
+    /// the caller to invalidate stack-local `Job` / `FoldState` data) while a
+    /// worker thread still observes a non-null `job_ptr` and invokes `job.call`.
+    ///
+    /// Under the pre-fix `Release`/`Acquire` ordering on `job_ptr`/`in_job`,
+    /// StoreLoad reordering in `dispatch` on x86-64 TSO (as well as ARM64/RISC-V)
+    /// reproduces `violations > 0` in release builds.
+    #[test]
+    fn dispatch_seal_latch_forbids_worker_access_after_return() {
+        let n_workers = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 4))
+            .unwrap_or(2);
+        let flag = LiveFlag {
+            alive: AtomicBool::new(false),
+            violations: AtomicUsize::new(0),
+        };
+        let iters: u32 = if cfg!(debug_assertions) {
+            20_000
+        } else {
+            200_000
+        };
+
+        Pool::with(n_workers, |pool| {
+            for i in 0..iters {
+                flag.alive.store(true, Ordering::Release);
+                let job = Job {
+                    call: check_live,
+                    data: (&flag as *const LiveFlag) as *const (),
+                };
+                dispatch(pool.state, &job, || {
+                    for _ in 0..(i & 7) {
+                        std::hint::spin_loop();
+                    }
+                });
+                flag.alive.store(false, Ordering::Release);
+                assert_eq!(
+                    flag.violations.load(Ordering::Acquire),
+                    0,
+                    "worker accessed job data after dispatch() returned (iteration {i})"
+                );
+            }
+        });
+    }
+}
