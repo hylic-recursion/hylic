@@ -107,14 +107,14 @@ pub(crate) fn dispatch<R>(state: &PoolState, job: &Job, body: impl FnOnce() -> R
     let result = body();
 
     // Seal: prevent new workers from entering
-    state.job_ptr.store(std::ptr::null_mut(), Ordering::Release);
+    state.job_ptr.store(std::ptr::null_mut(), Ordering::SeqCst);
 
     // Latch: wait for all workers to leave the job region in pool_thread.
     // in_job brackets the entire load-job_ptr → call-worker_entry → return
     // sequence, so in_job==0 guarantees no thread holds a reference to
     // the stack-local Job or FoldState.
     let mut spins = 0u32;
-    while state.in_job.load(Ordering::Acquire) > 0 {
+    while state.in_job.load(Ordering::SeqCst) > 0 {
         spins += 1;
         if spins > 5_000_000 {
             panic!(
@@ -148,8 +148,8 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
         // This closes the TOCTOU gap: the body cannot return (destroying
         // the Job/FoldState on the stack) while any thread is between
         // loading job_ptr and finishing the job call.
-        state.in_job.fetch_add(1, Ordering::Acquire);
-        let ptr = state.job_ptr.load(Ordering::Acquire);
+        state.in_job.fetch_add(1, Ordering::SeqCst);
+        let ptr = state.job_ptr.load(Ordering::SeqCst);
         if !ptr.is_null() {
             // SAFETY: non-null ptr was published by dispatch, which
             // holds the dispatch_lock and does not seal (nor drop the
