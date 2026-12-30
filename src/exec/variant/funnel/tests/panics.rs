@@ -46,3 +46,22 @@ fn a_panic_on_a_worker_propagates() {
     propagates::<policy::Default>(60);
     propagates::<policy::SharedDefault>(60);
 }
+
+/// Under OnArrival the panic leaves a sweep half done, and another thread may
+/// be waiting to finalize the same chain.
+#[test]
+fn a_panic_while_accumulating_propagates() {
+    let fold = dom::fold(
+        |n: &N| n.val,
+        |_: &mut i32, _: &i32| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            panic!("the accumulator panicked");
+        },
+        |h: &i32| *h,
+    );
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        with_exec::<policy::WideLight, _>(2, |exec| exec.run(&fold, &n_graph(), &big_tree(3, 2)))
+    }));
+
+    assert!(outcome.is_err(), "a panic in accumulate was swallowed");
+}

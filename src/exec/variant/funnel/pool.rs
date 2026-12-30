@@ -120,23 +120,35 @@ impl Drop for Leaving<'_> {
 
 /// Seals the job and waits for every worker to leave it when dropped, so
 /// the stack-local `Job` and fold state outlive every reference to them,
-/// unwinding included.
+/// unwinding included. The wait has no limit: leaving it early would free the
+/// state under a worker.
 struct Sealing<'a>(&'a PoolState);
 
 impl Drop for Sealing<'_> {
     fn drop(&mut self) {
         self.0.job_ptr.store(std::ptr::null_mut(), Ordering::SeqCst);
 
-        let mut spins = 0u32;
+        let mut backoff = Backoff::new();
         while self.0.in_job.load(Ordering::SeqCst) > 0 {
-            spins += 1;
-            if spins > 5_000_000 && !std::thread::panicking() {
-                panic!(
-                    "dispatch latch: {} threads still in job region",
-                    self.0.in_job.load(Ordering::Relaxed)
-                );
-            }
+            backoff.snooze();
+        }
+    }
+}
+
+/// Spins briefly, then yields the core on every further call.
+pub(crate) struct Backoff(u32);
+
+impl Backoff {
+    pub(crate) fn new() -> Self {
+        Backoff(0)
+    }
+
+    pub(crate) fn snooze(&mut self) {
+        if self.0 < 4096 {
+            self.0 += 1;
             std::hint::spin_loop();
+        } else {
+            std::thread::yield_now();
         }
     }
 }
@@ -181,19 +193,19 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
             }
             state.wake.wait(token);
         }
-        // in_job MUST be incremented BEFORE loading job_ptr.
-        // This closes the TOCTOU gap: the body cannot return (destroying
-        // the Job/FoldState on the stack) while any thread is between
-        // loading job_ptr and finishing the job call.
+        // The increment and the load of job_ptr here, and the seal and the
+        // load of in_job in Sealing, are all SeqCst. In their single order
+        // either this load sees the seal, or Sealing sees the increment and
+        // waits until this thread has left the job.
         state.in_job.fetch_add(1, Ordering::SeqCst);
         let _leaving = Leaving(state);
         let ptr = state.job_ptr.load(Ordering::SeqCst);
         if !ptr.is_null() {
             // SAFETY: non-null ptr was published by dispatch, which
-            // holds the dispatch_lock and does not seal (nor drop the
-            // Job) until `in_job` returns to zero. We incremented
-            // `in_job` before loading ptr, so the seal cannot have
-            // happened yet — the referent is live.
+            // holds the dispatch_lock and keeps the Job until `in_job`
+            // returns to zero. The load missed the seal, so by the SeqCst
+            // order above Sealing sees the increment and waits: the
+            // referent is live.
             let job = unsafe { &*(ptr as *const Job) };
             // SAFETY: `job.call` is the worker_entry function for the
             // matching FoldState; `job.data` is a `*const FoldState<…>`

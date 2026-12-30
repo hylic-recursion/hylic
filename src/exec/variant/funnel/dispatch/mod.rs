@@ -13,7 +13,7 @@ use super::infra::cont_arena::ContArena;
 use super::policy::FunnelPolicy;
 use super::policy::queue::{TaskOps, WorkStealing};
 use super::policy::wake::WakeStrategy;
-use super::pool::{Job, PoolState, dispatch};
+use super::pool::{Backoff, Job, PoolState, dispatch};
 use crate::ops::{FoldOps, TreeOps};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -90,20 +90,16 @@ where
 
         walk_cps(&wctx, root.clone(), Cont::Root(&root_cell as *const RootCell<R>));
 
-        let mut spins = 0u64;
+        let mut backoff = Backoff::new();
         while !root_cell.is_done() {
             if let Some(task) = wctx.handle.try_acquire() {
                 execute_task(&wctx, task);
-                spins = 0;
+                backoff = Backoff::new();
             } else {
                 if pool_state.poisoned.load(Ordering::Acquire) {
                     panic!("a worker panicked; the fold cannot complete");
                 }
-                spins += 1;
-                if spins > 10_000_000 {
-                    panic!("run_fold hung: root_done={}", root_cell.is_done());
-                }
-                std::hint::spin_loop();
+                backoff.snooze();
             }
         }
 

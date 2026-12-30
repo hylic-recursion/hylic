@@ -8,6 +8,7 @@ mod api;
 mod correctness;
 mod interleaving;
 mod panics;
+mod slow;
 mod stress;
 
 use super::policy::accumulate::AccumulateStrategy;
