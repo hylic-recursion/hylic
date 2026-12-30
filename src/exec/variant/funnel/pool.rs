@@ -175,7 +175,7 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
             if state.shutdown.load(Ordering::Acquire) {
                 return;
             }
-            if token.epoch() > last_epoch {
+            if token.epoch() != last_epoch {
                 last_epoch = token.epoch();
                 break;
             }
