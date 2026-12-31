@@ -47,8 +47,6 @@ fn a_panic_on_a_worker_propagates() {
     propagates::<policy::SharedDefault>(60);
 }
 
-/// Under OnArrival the panic leaves a sweep half done, and another thread may
-/// be waiting to finalize the same chain.
 #[test]
 fn a_panic_while_accumulating_propagates() {
     let fold = dom::fold(

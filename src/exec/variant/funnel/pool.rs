@@ -120,8 +120,7 @@ impl Drop for Leaving<'_> {
 
 /// Seals the job and waits for every worker to leave it when dropped, so
 /// the stack-local `Job` and fold state outlive every reference to them,
-/// unwinding included. The wait has no limit: leaving it early would free the
-/// state under a worker.
+/// unwinding included.
 struct Sealing<'a>(&'a PoolState);
 
 impl Drop for Sealing<'_> {
@@ -135,7 +134,7 @@ impl Drop for Sealing<'_> {
     }
 }
 
-/// Spins briefly, then yields the core on every further call.
+/// Spins, then yields.
 pub(crate) struct Backoff(u32);
 
 impl Backoff {
@@ -193,19 +192,14 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
             }
             state.wake.wait(token);
         }
-        // The increment and the load of job_ptr here, and the seal and the
-        // load of in_job in Sealing, are all SeqCst. In their single order
-        // either this load sees the seal, or Sealing sees the increment and
-        // waits until this thread has left the job.
+        // SeqCst, as in Sealing: this load sees the seal, or Sealing sees
+        // the increment.
         state.in_job.fetch_add(1, Ordering::SeqCst);
         let _leaving = Leaving(state);
         let ptr = state.job_ptr.load(Ordering::SeqCst);
         if !ptr.is_null() {
-            // SAFETY: non-null ptr was published by dispatch, which
-            // holds the dispatch_lock and keeps the Job until `in_job`
-            // returns to zero. The load missed the seal, so by the SeqCst
-            // order above Sealing sees the increment and waits: the
-            // referent is live.
+            // SAFETY: the seal was not seen, so Sealing waits for this
+            // thread and the referent is live.
             let job = unsafe { &*(ptr as *const Job) };
             // SAFETY: `job.call` is the worker_entry function for the
             // matching FoldState; `job.data` is a `*const FoldState<…>`
@@ -237,13 +231,7 @@ mod tests {
         }
     }
 
-    /// Regression test for #1: verifies that `dispatch` cannot return (allowing
-    /// the caller to invalidate stack-local `Job` / `FoldState` data) while a
-    /// worker thread still observes a non-null `job_ptr` and invokes `job.call`.
-    ///
-    /// Under the pre-fix `Release`/`Acquire` ordering on `job_ptr`/`in_job`,
-    /// StoreLoad reordering in `dispatch` on x86-64 TSO (as well as ARM64/RISC-V)
-    /// reproduces `violations > 0` in release builds.
+    /// #1
     #[test]
     fn dispatch_seal_latch_forbids_worker_access_after_return() {
         let n_workers = std::thread::available_parallelism()

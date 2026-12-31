@@ -49,7 +49,7 @@ Three layers, three lifetimes, three responsibilities:
    `&WalkCtx<'a, F, G, H, R, P>`.
 
 The fold state lives on the executor's stack frame; the pool's worker
-threads borrow it. The scoped pool guarantees all workers join before
+threads borrow it. `dispatch` waits for every worker to leave before
 `run_fold` returns — that is what makes the raw pointers in
 `Cont::Root(*const RootCell<R>)` and the erased `Job::data` sound.
 
@@ -61,8 +61,7 @@ threads borrow it. The scoped pool guarantees all workers join before
 // hylic/src/exec/variant/funnel/cps/cont.rs:18
 pub enum Cont<H, R> {
     /// Raw pointer to stack-local RootCell in run_fold.
-    /// SAFETY: The scoped pool guarantees all workers complete before
-    /// run_fold returns — the RootCell outlives every Cont::Root.
+    /// Valid until dispatch returns.
     Root(*const RootCell<R>),
     Direct { heap: H, parent_idx: ContIdx },
     Slot { node: ArenaIdx, slot: SlotRef },

@@ -3,8 +3,7 @@
 //! Ticket system: `state: AtomicU64` packs events_done (low 32) and total
 //! (high 32). Each event's fetch_add atomically reads both and writes its
 //! contribution. Exactly one event sees the complete state — the finalizer.
-//! Every ticket is AcqRel, so the finalizer also sees every append, overflow
-//! buffer and result behind the tickets before its own.
+//! Tickets are AcqRel: the finalizer sees what came before every other ticket.
 //!
 //! Streaming sweep: `sweep: AtomicU32` fuses cursor (bits 0-30) and sweep
 //! gate (bit 31) into one word. CAS sets the gate and reads cursor
@@ -87,8 +86,7 @@ fn unpack(state: u64) -> (u32, u32) {
 /// Bit 31 of `sweep`: gate flag. Set = someone is sweeping the heap.
 const SWEEPING: u32 = 1 << 31;
 
-/// Marks the chain done when a sweep unwinds, so a finalizer waiting for the
-/// gate returns.
+/// Marks the chain done when a sweep unwinds.
 struct Unwinding<'a>(&'a AtomicBool);
 
 impl Drop for Unwinding<'_> {
@@ -205,8 +203,7 @@ impl<H, R> FoldChain<H, R> {
     /// Deliver a result. If last event: bulk-sweep all, finalize, return Some.
     pub fn deliver_and_finalize<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps<N, H, R>) -> Option<R> {
         let cell = self.slot_at(slot.0);
-        // SAFETY: each slot is delivered exactly once. The ticket below
-        // publishes the write to the finalizer.
+        // SAFETY: each slot is delivered exactly once.
         unsafe {
             (*cell.result.get()).write(result);
         }
@@ -238,9 +235,7 @@ impl<H, R> FoldChain<H, R> {
         // sweep incrementally).
         let heap = unsafe { &mut *self.heap.get() };
         for pos in 0..total {
-            // SAFETY: the finalizer's ticket acquired every delivery's
-            // ticket, so each of the `total` slots is written. This is the
-            // only reader, and it reads each slot once.
+            // SAFETY: written before its ticket, and read once.
             let result = unsafe { (*self.slot_at(pos).result.get()).assume_init_read() };
             fold.accumulate(heap, &result);
         }
@@ -500,13 +495,12 @@ mod tests {
         }
     }
 
-    /// The children are appended while earlier ones are already delivered, and
-    /// the appends reach the overflow buffer. The orderings show under Miri.
+    /// Fails under Miri with weaker tickets.
     #[test]
     fn finalizer_sees_every_append() {
         const CHILDREN: u32 = 10;
         let chain = FoldChain::new(0i32);
-        let appended = [const { AtomicBool::new(false) }; CHILDREN as usize];
+        let appended = std::array::from_fn::<_, { CHILDREN as usize }, _>(|_| AtomicBool::new(false));
         let results: Vec<i32> = std::thread::scope(|s| {
             let deliveries: Vec<_> = (0..CHILDREN)
                 .map(|i| {

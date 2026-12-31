@@ -30,9 +30,7 @@ pub(crate) struct WalkCtx<'a, F, G, H, R, P: FunnelPolicy> {
     pub(crate) _policy: std::marker::PhantomData<P>,
 }
 
-// SAFETY: All referenced data lives for the scoped pool duration.
-// Workers access WalkCtx through FoldState, which is erased to *const ()
-// at the Job boundary. The scoped pool guarantees the data outlives all workers.
+// SAFETY: dispatch keeps the data until every worker has left the fold.
 unsafe impl<F: Sync, G: Sync, H, R: Send, P: FunnelPolicy> Send for WalkCtx<'_, F, G, H, R, P> {}
 unsafe impl<F: Sync, G: Sync, H, R: Send, P: FunnelPolicy> Sync for WalkCtx<'_, F, G, H, R, P> {}
 
@@ -70,7 +68,7 @@ pub(crate) fn fire_cont<N, H, R, F, G, P: FunnelPolicy>(
         match cont {
             Cont::Root(cell_ptr) => {
                 // SAFETY: cell_ptr points to stack-local RootCell in run_fold.
-                // The scoped pool guarantees this thread finishes before run_fold returns.
+                // dispatch waits for this thread before run_fold returns.
                 let cell = unsafe { &*cell_ptr };
                 cell.set(result);
                 let view = ctx.view_ref();

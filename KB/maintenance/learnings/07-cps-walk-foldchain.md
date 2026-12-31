@@ -41,10 +41,10 @@ Two atomics carry all the synchronisation:
 
 Three event types contribute to the ticket:
 
-- A child's `deliver_and_*` call: `fetch_add(1, Relaxed)` — increments
+- A child's `deliver_and_*` call: `fetch_add(1, AcqRel)` — increments
   `events_done` by 1.
 - The parent's `set_total_and_*` call: `fetch_add(pack_total(total),
-  Relaxed)` — writes `total` into the high half.
+  AcqRel)` — writes `total` into the high half.
 - Both: each looks at its own `prev` to decide whether it was the
   *last* event.
 
@@ -55,7 +55,7 @@ pub fn deliver_and_sweep<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps
     unsafe { (*cell.result.get()).write(result); }
     cell.filled.store(true, Ordering::Release);
 
-    let prev = self.state.fetch_add(1, Ordering::Relaxed);
+    let prev = self.state.fetch_add(1, Ordering::AcqRel);
     let (done_before, total) = unpack(prev);
     let am_finalizer = total > 0 && done_before + 1 >= total;
 
@@ -67,7 +67,7 @@ pub fn deliver_and_sweep<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps
 Exactly one event sees the state where its own contribution
 completes the chain (`am_finalizer` true). That event is responsible
 for ensuring `finalize` runs — either directly (it acquires the gate
-and runs `try_sweep`), or by spinning on `done.load(Acquire)` until a
+and runs `try_sweep`), or by waiting on `done.load(Acquire)` until a
 peer raker observes completion.
 
 ## OnArrival mode: streaming sweep with CAS gate
@@ -137,7 +137,7 @@ the Acquire load. No double-finalize is possible.
 ## OnFinalize mode: bulk sweep by last event
 
 `OnFinalize` skips per-delivery sweeping entirely. Each delivery only
-flips its slot's `filled` flag and increments the ticket. The thread
+writes its slot and increments the ticket. The thread
 that sees `am_finalizer == true` does the bulk sweep:
 
 ```rust
@@ -145,19 +145,17 @@ that sees `am_finalizer == true` does the bulk sweep:
 pub fn deliver_and_finalize<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps<N, H, R>) -> Option<R> {
     let cell = self.slot_at(slot.0);
     unsafe { (*cell.result.get()).write(result); }
-    cell.filled.store(true, Ordering::Release);
-    let prev = self.state.fetch_add(1, Ordering::Relaxed);
+    let prev = self.state.fetch_add(1, Ordering::AcqRel);
     let (done_before, total) = unpack(prev);
     if total > 0 && done_before + 1 >= total {
-        return Some(self.bulk_finalize(fold));
+        return Some(self.bulk_finalize(total, fold));
     }
     None
 }
 ```
 
 `bulk_finalize` (chain.rs:203) acquires unique heap access via the
-single-finalizer ticket guarantee, walks all slots in order (spinning
-on `filled.load(Acquire)` for any not yet visible), accumulates them
+single-finalizer ticket guarantee, walks all slots in order, accumulates them
 all, and runs `finalize`. No CAS gate needed — only one thread ever
 runs this body.
 

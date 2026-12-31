@@ -17,8 +17,7 @@ unsafe impl<N: Send, H, R: Send> Send for FunnelTask<N, H, R> {}
 // ANCHOR: cont_enum
 pub enum Cont<H, R> {
     /// Raw pointer to stack-local RootCell in run_fold.
-    /// SAFETY: The scoped pool guarantees all workers complete before
-    /// run_fold returns — the RootCell outlives every Cont::Root.
+    /// Valid until dispatch returns.
     Root(*const RootCell<R>),
     Direct {
         heap: H,

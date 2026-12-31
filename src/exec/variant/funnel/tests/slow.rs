@@ -1,5 +1,4 @@
-//! A fold waits for its workers however long their work takes. In each test the
-//! caller runs out of work while a worker is still busy with the fold.
+//! The caller is idle while a worker is slow.
 
 use std::thread::{self, ThreadId};
 use std::time::Duration;
@@ -32,8 +31,6 @@ fn a_slow_leaf_on_a_worker() {
     assert_eq!(sum, 3);
 }
 
-/// The first accumulate holds the gate of the chain while the other child's
-/// delivery waits to finalize it.
 #[test]
 fn a_slow_accumulate_on_arrival() {
     let fold = dom::fold(
@@ -51,7 +48,6 @@ fn a_slow_accumulate_on_arrival() {
     assert_eq!(sum, 3);
 }
 
-/// Dropped on a worker after its result has been delivered.
 #[derive(Clone)]
 struct SlowToDrop {
     is_leaf: bool,
