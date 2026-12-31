@@ -1,8 +1,7 @@
 //! PerWorker strategy: Chase-Lev deques + bitmask steal.
 //!
 //! Each worker owns a deque. Push is local (LIFO, no atomic).
-//! Steal uses an AtomicU64 bitmask to find non-empty deques —
-//! one atomic load instead of scanning N deques.
+//! Steal uses a bitmask to find non-empty deques, one word per 64.
 
 #![allow(missing_docs)] // module-level: public items are per-domain/per-policy mirrors of documented primitives
 
@@ -31,7 +30,7 @@ unsafe impl Sync for PerWorkerSpec {}
 
 pub struct PerWorkerStore<N, H, R> {
     deques: Vec<WorkerDeque<FunnelTask<N, H, R>>>,
-    work_available: AtomicU64,
+    work_available: Box<[AtomicU64]>,
 }
 
 // SAFETY: WorkerDeque<FunnelTask<N,H,R>>: Send+Sync under N,R: Send
@@ -43,7 +42,7 @@ pub struct PerWorkerHandle<'a, N, H, R> {
     my_deque: &'a WorkerDeque<FunnelTask<N, H, R>>,
     all_deques: &'a [WorkerDeque<FunnelTask<N, H, R>>],
     my_idx: usize,
-    work_available: &'a AtomicU64,
+    work_available: &'a [AtomicU64],
 }
 
 impl WorkStealing for PerWorker {
@@ -62,12 +61,14 @@ impl WorkStealing for PerWorker {
         };
         PerWorkerStore {
             deques: (0..n_workers + 1).map(|_| WorkerDeque::new(cap)).collect(),
-            work_available: AtomicU64::new(0),
+            work_available: (0..=n_workers / 64).map(|_| AtomicU64::new(0)).collect(),
         }
     }
 
     fn reset_store<N: Send + 'static, H: 'static, R: Send + 'static>(store: &mut Self::Store<N, H, R>) {
-        *store.work_available.get_mut() = 0;
+        for word in &mut store.work_available[..] {
+            *word.get_mut() = 0;
+        }
     }
 
     fn handle<'a, N: Send + 'static, H: 'static, R: Send + 'static>(
@@ -88,7 +89,7 @@ impl<N: Send + 'static, H: 'static, R: Send + 'static> TaskOps<N, H, R> for PerW
     fn push(&self, task: FunnelTask<N, H, R>) -> Option<FunnelTask<N, H, R>> {
         match self.my_deque.push(task) {
             Ok(()) => {
-                self.work_available.fetch_or(1u64 << self.my_idx, Ordering::Relaxed);
+                self.work_available[self.my_idx / 64].fetch_or(1 << (self.my_idx % 64), Ordering::Relaxed);
                 None
             }
             Err(task) => Some(task),
@@ -101,17 +102,48 @@ impl<N: Send + 'static, H: 'static, R: Send + 'static> TaskOps<N, H, R> for PerW
             return Some(task);
         }
         // Bitmask-guided steal from other deques.
-        let mut bits = self.work_available.load(Ordering::Relaxed);
-        bits &= !(1u64 << self.my_idx);
-        while bits != 0 {
-            let target = bits.trailing_zeros() as usize;
-            if let Some(task) = self.all_deques[target].steal() {
-                return Some(task);
+        for (nth, word) in self.work_available.iter().enumerate() {
+            let mut bits = word.load(Ordering::Relaxed);
+            if nth == self.my_idx / 64 {
+                bits &= !(1 << (self.my_idx % 64));
             }
-            self.work_available.fetch_and(!(1u64 << target), Ordering::Relaxed);
-            bits &= !(1u64 << target);
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                if let Some(task) = self.all_deques[nth * 64 + bit].steal() {
+                    return Some(task);
+                }
+                word.fetch_and(!(1 << bit), Ordering::Relaxed);
+                bits &= bits - 1;
+            }
         }
         None
     }
 }
 // ANCHOR_END: per_worker_task_ops
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exec::funnel::cps::cont::Cont;
+    use crate::exec::funnel::cps::cont::RootCell;
+
+    #[test]
+    fn every_deque_is_stolen_from() {
+        for n_workers in [1, 63, 64, 130] {
+            let store = PerWorker::create_store::<usize, (), ()>(&PerWorkerSpec::default(), n_workers);
+            let root = RootCell::new();
+            for owner in 0..=n_workers {
+                let task = FunnelTask::Walk {
+                    child: owner,
+                    cont: Cont::Root(&root),
+                };
+                assert!(PerWorker::handle(&store, owner).push(task).is_none());
+                let thief = PerWorker::handle(&store, (owner + 1) % (n_workers + 1));
+                let Some(FunnelTask::Walk { child, .. }) = thief.try_acquire() else {
+                    panic!("nothing to steal from {owner} of {n_workers}");
+                };
+                assert_eq!(child, owner);
+            }
+        }
+    }
+}
