@@ -100,13 +100,13 @@ fn worker_loop<N, H, R, F, G, P: FunnelPolicy>(
         if view.fold_done.load(Ordering::Acquire) {
             return;
         }
+        let idle = view.going_idle();
         if let Some(task) = wctx.handle.try_acquire() {
+            drop(idle);
             execute_task(&wctx, task);
             continue;
         }
-        view.idle_count.fetch_add(1, Ordering::Relaxed);
         event.wait(token);
-        view.idle_count.fetch_sub(1, Ordering::Relaxed);
     }
 }
 // ANCHOR_END: worker_loop

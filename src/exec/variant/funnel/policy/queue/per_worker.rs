@@ -57,7 +57,7 @@ impl WorkStealing for PerWorker {
 impl<N: Send, H: Send, R: Send> TaskOps<N, H, R> for PerWorkerHandle<'_, N, H, R> {
     fn push(&self, task: FunnelTask<N, H, R>) {
         self.my_deque.push(task);
-        self.work_available[self.my_idx / 64].fetch_or(1 << (self.my_idx % 64), Ordering::Relaxed);
+        self.work_available[self.my_idx / 64].fetch_or(1 << (self.my_idx % 64), Ordering::Release);
     }
 
     fn try_acquire(&self) -> Option<FunnelTask<N, H, R>> {
@@ -73,10 +73,16 @@ impl<N: Send, H: Send, R: Send> TaskOps<N, H, R> for PerWorkerHandle<'_, N, H, R
             }
             while bits != 0 {
                 let bit = bits.trailing_zeros() as usize;
-                if let Some(task) = self.all_deques[nth * 64 + bit].steal() {
+                let deque = &self.all_deques[nth * 64 + bit];
+                if let Some(task) = deque.steal() {
                     return Some(task);
                 }
-                word.fetch_and(!(1 << bit), Ordering::Relaxed);
+                // The owner may have pushed before the bit went.
+                word.fetch_and(!(1 << bit), Ordering::Acquire);
+                if let Some(task) = deque.steal() {
+                    word.fetch_or(1 << bit, Ordering::Relaxed);
+                    return Some(task);
+                }
                 bits &= bits - 1;
             }
         }
@@ -88,6 +94,31 @@ impl<N: Send, H: Send, R: Send> TaskOps<N, H, R> for PerWorkerHandle<'_, N, H, R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The owner pushes once and leaves it: the thief has to find it.
+    #[test]
+    fn a_push_during_a_search_is_found() {
+        let rounds = if cfg!(miri) { 20 } else { 20_000 };
+        for _ in 0..rounds {
+            let store = PerWorker::create_store::<usize, (), ()>(&PerWorkerSpec, 1);
+            let root = RootCell::new();
+            let task = |child| FunnelTask::Walk {
+                child,
+                cont: Cont::Root(&root),
+            };
+            let owner = PerWorker::handle(&store, 0);
+            owner.push(task(0));
+            owner.try_acquire();
+            std::thread::scope(|s| {
+                let thief = s.spawn(|| PerWorker::handle(&store, 1).try_acquire().is_some());
+                owner.push(task(1));
+                if !thief.join().unwrap() {
+                    assert!(PerWorker::handle(&store, 1).try_acquire().is_some(), "hidden");
+                }
+            });
+        }
+    }
+
     use crate::exec::funnel::cps::cont::Cont;
     use crate::exec::funnel::cps::cont::RootCell;
 
