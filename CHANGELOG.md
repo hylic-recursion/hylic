@@ -15,9 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hylo(graph, fold).run(&exec, root)`. The chains of `hylic-pipeline` are
   methods of `Hylo`, and that crate ends with 0.8.
 - `accumulate` takes the child's result and `finalize` the heap by value.
+- `hylo` also takes plain functions: `hylo(Dir::children, (init, accumulate,
+  finalize))`.
 - Coalgebras hand out nodes by value. A tree in memory has `&T` as its nodes.
 - Closures may borrow, and nothing needs `Clone`, on the funnel as well.
 - The funnel asks for `Heap: Send` (#3).
+- Rust 1.78 is the oldest supported.
 
 ### Removed
 

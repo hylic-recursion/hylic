@@ -2,8 +2,7 @@
 //! what it does there.
 
 use super::*;
-use crate::algebra::Fold;
-use crate::coalgebra::{InMemory, Listing, Visiting};
+use crate::coalgebra::{Listing, ListingCopy, Visiting};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -52,8 +51,8 @@ macro_rules! roots_are_nodes {
     };
 }
 roots_are_nodes!([F] Visiting<F>);
-roots_are_nodes!([F, I] Listing<F, I>);
-roots_are_nodes!([F] InMemory<F>);
+roots_are_nodes!([F] Listing<F>);
+roots_are_nodes!([F] ListingCopy<F>);
 roots_are_nodes!([] dyn Coalgebra<N> + Send + Sync);
 
 impl<N, S: Clone, D: Fn(&N, &mut dyn FnMut(S)), F: Fn(S) -> N> EnterCoalgebra<N, [S]> for Grown<D, F, S> {
@@ -62,7 +61,7 @@ impl<N, S: Clone, D: Fn(&N, &mut dyn FnMut(S)), F: Fn(S) -> N> EnterCoalgebra<N,
     }
 }
 
-impl<N, H, R, I, A, F> EnterAlgebra<N, H> for Fold<I, A, F, H, R>
+impl<N, H, R, I, A, F> EnterAlgebra<N, H> for (I, A, F)
 where
     I: Fn(&N) -> H,
     A: Fn(&mut H, R),

@@ -28,9 +28,10 @@ pub mod exec;
 pub mod hylo;
 pub mod prelude;
 
-pub use algebra::{Algebra, Fold, SharedFold, fold};
+pub use algebra::{Algebra, SharedFold, fold};
 pub use coalgebra::{
-    Coalgebra, InMemory, Listing, SharedTreeish, Visiting, children, treeish, treeish_in, treeish_visit,
+    Coalgebra, IntoCoalgebra, Listing, ListingCopy, SharedTreeish, Visiting, children, form, treeish, treeish_in,
+    treeish_visit,
 };
 pub use hylo::{Hylo, Lift, hylo};
 

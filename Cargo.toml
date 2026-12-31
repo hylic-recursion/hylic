@@ -2,7 +2,7 @@
 name = "hylic"
 version = "0.9.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.78"
 description = "Tree computation as algebra, coalgebra and executor, sequential or in parallel."
 license = "MIT"
 readme = "README.md"

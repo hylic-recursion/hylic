@@ -9,5 +9,6 @@ pub use format::TreeFormatCfg;
 pub use crate::exec::{Executor, Fused, funnel};
 pub use crate::hylo::{EnterAlgebra, EnterCoalgebra, Explained, Path, Trace, grown, grown_visit};
 pub use crate::{
-    Algebra, Coalgebra, Hylo, Lift, SharedFold, SharedTreeish, children, fold, hylo, treeish, treeish_in, treeish_visit,
+    Algebra, Coalgebra, Hylo, IntoCoalgebra, Lift, SharedFold, SharedTreeish, children, fold, hylo, treeish,
+    treeish_in, treeish_visit,
 };

@@ -14,7 +14,7 @@ pub use path::{Path, Paths};
 pub use trace::{Describe, Explain, Explained, Step, Trace};
 
 use crate::exec::Executor;
-use crate::{Algebra, Coalgebra};
+use crate::{Algebra, Coalgebra, IntoCoalgebra};
 use std::hash::Hash;
 use std::marker::PhantomData;
 
@@ -30,8 +30,12 @@ pub struct Hylo<N, G, A> {
 }
 // ANCHOR_END: hylo_struct
 
-/// Pairs ψ and φ.
-pub fn hylo<N, G: Coalgebra<N>, A: Algebra<N>>(graph: G, algebra: A) -> Hylo<N, G, A> {
+/// Pairs ψ and φ. ψ can be a function, and φ the triple of its steps.
+pub fn hylo<N, Form, G: IntoCoalgebra<N, Form>, A: Algebra<N>>(graph: G, algebra: A) -> Hylo<N, G::Coalgebra, A> {
+    pair(graph.into_coalgebra(), algebra)
+}
+
+fn pair<N, G, A>(graph: G, algebra: A) -> Hylo<N, G, A> {
     Hylo {
         graph,
         algebra,
@@ -76,7 +80,7 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
 
     /// The same pair, borrowed: the lifts of a copy leave `self` as it is.
     pub fn by_ref(&self) -> Hylo<N, &G, &A> {
-        hylo(&self.graph, &self.algebra)
+        pair(&self.graph, &self.algebra)
     }
 
     /// Applies any lift.
@@ -89,7 +93,7 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
     where
         W: Fn(&N, &dyn Fn(&N) -> A::Heap) -> A::Heap,
     {
-        hylo(self.graph, WrapInit(self.algebra, w))
+        pair(self.graph, WrapInit(self.algebra, w))
     }
 
     /// `w` runs in place of `accumulate` and may call it.
@@ -97,7 +101,7 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
     where
         W: Fn(&mut A::Heap, A::Out, &dyn Fn(&mut A::Heap, A::Out)),
     {
-        hylo(self.graph, WrapAccumulate(self.algebra, w))
+        pair(self.graph, WrapAccumulate(self.algebra, w))
     }
 
     /// `w` runs in place of `finalize` and may call it.
@@ -105,27 +109,27 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
     where
         W: Fn(A::Heap, &dyn Fn(A::Heap) -> A::Out) -> A::Out,
     {
-        hylo(self.graph, WrapFinalize(self.algebra, w))
+        pair(self.graph, WrapFinalize(self.algebra, w))
     }
 
     /// Beside each result, what `f` makes of it. `fst ∘ h′ = h`.
     pub fn zipmap<X, F: Fn(&A::Out) -> X>(self, f: F) -> Hylo<N, G, ZipMap<A, F, X>> {
-        hylo(self.graph, ZipMap(self.algebra, f, PhantomData))
+        pair(self.graph, ZipMap(self.algebra, f, PhantomData))
     }
 
     /// Results in another form. `h′ = to ∘ h`, where `from ∘ to = id`.
     pub fn iso<R, F: Fn(A::Out) -> R, B: Fn(R) -> A::Out>(self, to: F, from: B) -> Hylo<N, G, Iso<A, F, B, R>> {
-        hylo(self.graph, Iso(self.algebra, to, from, PhantomData))
+        pair(self.graph, Iso(self.algebra, to, from, PhantomData))
     }
 
     /// Two algebras in one pass. `h⟨φ, χ⟩ = ⟨hφ, hχ⟩`.
     pub fn zip<B: Algebra<N>>(self, other: B) -> Hylo<N, G, Zip<A, B>> {
-        hylo(self.graph, Zip(self.algebra, other))
+        pair(self.graph, Zip(self.algebra, other))
     }
 
     /// Drops the children that `keep` refuses, with all beneath them.
     pub fn filter<P: Fn(&N) -> bool>(self, keep: P) -> Hylo<N, Filter<G, P>, A> {
-        hylo(Filter(self.graph, keep), self.algebra)
+        pair(Filter(self.graph, keep), self.algebra)
     }
 
     /// `w` runs in place of `visit` and may call it.
@@ -133,7 +137,7 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
     where
         W: Fn(&N, &mut dyn FnMut(N), &dyn Fn(&N, &mut dyn FnMut(N))),
     {
-        hylo(WrapVisit(self.graph, w), self.algebra)
+        pair(WrapVisit(self.graph, w), self.algebra)
     }
 
     /// Visits each key once and keeps its children, for as long as this pair
@@ -142,7 +146,7 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
     where
         N: Clone,
     {
-        hylo(Memoized::new(self.graph, key), self.algebra)
+        pair(Memoized::new(self.graph, key), self.algebra)
     }
 
     /// The same tree over other nodes. `h′ ∘ to = h`, where `from ∘ to = id`.
@@ -152,7 +156,7 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
         F: Fn(N) -> M,
         B: Fn(&M) -> N + Clone,
     {
-        hylo(
+        pair(
             MapN(self.graph, to, from.clone(), PhantomData),
             ContramapN(self.algebra, from, PhantomData),
         )
@@ -165,7 +169,7 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
         A::Heap: Clone,
         A::Out: Clone,
     {
-        hylo(self.graph, Explain(self.algebra))
+        pair(self.graph, Explain(self.algebra))
     }
 
     /// Shows `emit` each node as it closes. `h′ = h`.
@@ -175,6 +179,6 @@ impl<N, G: Coalgebra<N>, A: Algebra<N>> Hylo<N, G, A> {
         A::Heap: Clone,
         A::Out: Clone,
     {
-        hylo(self.graph, Describe(self.algebra, emit))
+        pair(self.graph, Describe(self.algebra, emit))
     }
 }

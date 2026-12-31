@@ -1,6 +1,5 @@
 //! `ψ : N → [N]`, the shape of a tree.
 
-use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -33,14 +32,9 @@ macro_rules! through_pointer {
 }
 through_pointer!(['a] &'a T, [] Arc<T>, [] Rc<T>, [] Box<T>);
 
-/// See [`treeish_visit`].
+/// ψ as a function that calls back with each child.
 #[derive(Clone, Copy)]
 pub struct Visiting<F>(F);
-
-/// ψ from a function that calls back with each child.
-pub fn treeish_visit<N, F: Fn(&N, &mut dyn FnMut(N))>(visit: F) -> Visiting<F> {
-    Visiting(visit)
-}
 
 impl<N, F: Fn(&N, &mut dyn FnMut(N))> Coalgebra<N> for Visiting<F> {
     fn visit(&self, node: &N, f: &mut dyn FnMut(N)) {
@@ -48,31 +42,98 @@ impl<N, F: Fn(&N, &mut dyn FnMut(N))> Coalgebra<N> for Visiting<F> {
     }
 }
 
-/// See [`treeish`].
-pub struct Listing<F, I>(F, PhantomData<fn() -> I>);
+/// ψ as a function that returns the children.
+#[derive(Clone, Copy)]
+pub struct Listing<F>(F);
 
-/// ψ from a function that returns the children.
-pub fn treeish<N, I: IntoIterator<Item = N>, F: Fn(&N) -> I>(children: F) -> Listing<F, I> {
-    Listing(children, PhantomData)
-}
-
-impl<N, I: IntoIterator<Item = N>, F: Fn(&N) -> I> Coalgebra<N> for Listing<F, I> {
+impl<N, I: IntoIterator<Item = N>, F: Fn(&N) -> I> Coalgebra<N> for Listing<F> {
     fn visit(&self, node: &N, f: &mut dyn FnMut(N)) {
         (self.0)(node).into_iter().for_each(f)
     }
 }
 
-/// See [`treeish_in`].
+/// ψ as a function that takes a node by value and returns the children.
 #[derive(Clone, Copy)]
-pub struct InMemory<F>(F);
+pub struct ListingCopy<F>(F);
 
-/// ψ over a tree in memory. Its nodes are references: `treeish_in(|d: &Dir| &d.children[..])`.
-pub fn treeish_in<'t, T: 't, F: Fn(&'t T) -> &'t [T]>(children: F) -> InMemory<F> {
-    InMemory(children)
+impl<N: Copy, I: IntoIterator<Item = N>, F: Fn(N) -> I> Coalgebra<N> for ListingCopy<F> {
+    fn visit(&self, node: &N, f: &mut dyn FnMut(N)) {
+        (self.0)(*node).into_iter().for_each(f)
+    }
 }
 
-impl<'t, T: 't, F: Fn(&'t T) -> &'t [T]> Coalgebra<&'t T> for InMemory<F> {
-    fn visit(&self, node: &&'t T, f: &mut dyn FnMut(&'t T)) {
-        (self.0)(node).iter().for_each(f)
+// ANCHOR: into_coalgebra
+/// What can be ψ: a [`Coalgebra`], or a function with one of the forms below.
+/// `Form` is inferred.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` doesn't give the children of a node",
+    label = "not a coalgebra",
+    note = "it can be a `Coalgebra<N>`, or a function `&N -> impl IntoIterator<Item = N>`,",
+    note = "`N -> impl IntoIterator<Item = N>` where `N: Copy`, or `(&N, &mut dyn FnMut(N))`",
+    note = "a closure over a tree in memory goes through `treeish_in`"
+)]
+pub trait IntoCoalgebra<N, Form> {
+    /// The coalgebra.
+    type Coalgebra: Coalgebra<N>;
+    /// Makes it one.
+    fn into_coalgebra(self) -> Self::Coalgebra;
+}
+// ANCHOR_END: into_coalgebra
+
+/// The forms of [`IntoCoalgebra`].
+pub mod form {
+    /// A coalgebra already.
+    pub enum Itself {}
+    /// `&N → [N]`
+    pub enum ByRef {}
+    /// `N → [N]`, where `N: Copy`
+    pub enum ByCopy {}
+    /// `(&N, &mut dyn FnMut(N))`
+    pub enum Visit {}
+}
+
+impl<N, G: Coalgebra<N>> IntoCoalgebra<N, form::Itself> for G {
+    type Coalgebra = G;
+    fn into_coalgebra(self) -> G {
+        self
     }
+}
+
+impl<N, I: IntoIterator<Item = N>, F: Fn(&N) -> I> IntoCoalgebra<N, form::ByRef> for F {
+    type Coalgebra = Listing<F>;
+    fn into_coalgebra(self) -> Listing<F> {
+        Listing(self)
+    }
+}
+
+impl<N: Copy, I: IntoIterator<Item = N>, F: Fn(N) -> I> IntoCoalgebra<N, form::ByCopy> for F {
+    type Coalgebra = ListingCopy<F>;
+    fn into_coalgebra(self) -> ListingCopy<F> {
+        ListingCopy(self)
+    }
+}
+
+impl<N, F: Fn(&N, &mut dyn FnMut(N))> IntoCoalgebra<N, form::Visit> for F {
+    type Coalgebra = Visiting<F>;
+    fn into_coalgebra(self) -> Visiting<F> {
+        Visiting(self)
+    }
+}
+
+// The constructors name the form. That gives the compiler the lifetimes of a
+// closure, and makes a `Coalgebra` where one is stored.
+
+/// ψ from a closure that returns the children.
+pub fn treeish<N, I: IntoIterator<Item = N>, F: Fn(&N) -> I>(children: F) -> Listing<F> {
+    Listing(children)
+}
+
+/// ψ from a closure over a tree in memory: `treeish_in(|d: &Dir| &d.children)`.
+pub fn treeish_in<'t, T: 't, F: Fn(&'t T) -> &'t [T]>(children: F) -> ListingCopy<F> {
+    ListingCopy(children)
+}
+
+/// ψ from a closure that calls back with each child.
+pub fn treeish_visit<N, F: Fn(&N, &mut dyn FnMut(N))>(visit: F) -> Visiting<F> {
+    Visiting(visit)
 }

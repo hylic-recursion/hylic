@@ -166,7 +166,7 @@ fn a_pair_has_a_name() {
     }
     let held = send(Held {
         pair: hylo(
-            Arc::new(treeish(|n: &u64| 0..*n)) as _,
+            Arc::new(treeish(|n: &u64| 0..*n)) as SharedTreeish<u64>,
             Arc::new(fold(u64::to_string, |h: &mut String, r: String| *h += &r, |h| h)) as _,
         ),
     });
@@ -292,5 +292,51 @@ fn a_trace_is_text() {
     assert_eq!(
         brief.into_inner().unwrap(),
         ["0\n  init 1\n  heap 1", "1\n  init 1\n  [0] 1 => 2\n  heap 2"]
+    );
+}
+
+struct Dir {
+    size: u64,
+    children: Vec<Dir>,
+}
+
+impl Dir {
+    fn children(&self) -> &[Dir] {
+        &self.children
+    }
+}
+
+/// Each form of ψ, and the bare triple as φ.
+#[test]
+fn functions_are_the_halves() {
+    let table = [vec![1, 2], vec![], vec![]];
+    let steps = (|_: &usize| 1, |n: &mut u32, r| *n += r, |n| n);
+    assert_eq!(hylo(|n: usize| table[n].iter().copied(), steps).run(&Fused, 0), 3);
+    assert_eq!(hylo(|n: &usize| table[*n].clone(), steps).run(&Fused, 0), 3);
+    assert_eq!(
+        hylo(
+            |n: &usize, f: &mut dyn FnMut(usize)| table[*n].iter().copied().for_each(f),
+            steps
+        )
+        .run(&Fused, 0),
+        3
+    );
+    assert_eq!(
+        hylo(treeish(|n: &usize| table[*n].iter().copied()), steps)
+            .filter(|n| *n != 1)
+            .run_from(&Fused, &[0, 1][..], 0),
+        2
+    );
+
+    let leaf = |size| Dir { size, children: vec![] };
+    let root = Dir {
+        size: 1,
+        children: vec![leaf(2), leaf(3)],
+    };
+    let sizes = (|d: &&Dir| d.size, |sum: &mut u64, child| *sum += child, |sum| sum);
+    assert_eq!(hylo(Dir::children, sizes).run(&Fused, &root), 6);
+    assert_eq!(
+        hylo(treeish_in(|d: &Dir| &d.children), sizes).run(&funnel::Spec::default(2), &root),
+        6
     );
 }

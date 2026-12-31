@@ -1,6 +1,5 @@
 //! `φ : N × [Out] → Out`, what a tree comes to.
 
-use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -44,30 +43,20 @@ macro_rules! through_pointer {
 }
 through_pointer!(['a] &'a T, [] Arc<T>, [] Rc<T>, [] Box<T>);
 
-/// See [`fold`].
-pub struct Fold<I, A, F, H, R> {
-    init: I,
-    accumulate: A,
-    finalize: F,
-    _types: PhantomData<fn(H, R)>,
-}
-
-/// φ from its three steps.
-pub fn fold<N, H, R, I, A, F>(init: I, accumulate: A, finalize: F) -> Fold<I, A, F, H, R>
+/// φ from its three steps. The steps are the algebra already; this gives
+/// their closures a type to go by.
+pub fn fold<N, H, R, I, A, F>(init: I, accumulate: A, finalize: F) -> (I, A, F)
 where
     I: Fn(&N) -> H,
     A: Fn(&mut H, R),
     F: Fn(H) -> R,
 {
-    Fold {
-        init,
-        accumulate,
-        finalize,
-        _types: PhantomData,
-    }
+    (init, accumulate, finalize)
 }
 
-impl<N, H, R, I, A, F> Algebra<N> for Fold<I, A, F, H, R>
+// ANCHOR: steps
+/// `(init, accumulate, finalize)`
+impl<N, H, R, I, A, F> Algebra<N> for (I, A, F)
 where
     I: Fn(&N) -> H,
     A: Fn(&mut H, R),
@@ -76,12 +65,13 @@ where
     type Heap = H;
     type Out = R;
     fn init(&self, node: &N) -> H {
-        (self.init)(node)
+        (self.0)(node)
     }
     fn accumulate(&self, heap: &mut H, result: R) {
-        (self.accumulate)(heap, result)
+        (self.1)(heap, result)
     }
     fn finalize(&self, heap: H) -> R {
-        (self.finalize)(heap)
+        (self.2)(heap)
     }
 }
+// ANCHOR_END: steps
