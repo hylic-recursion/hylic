@@ -5,6 +5,31 @@ All notable changes to `hylic` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0]
+
+`Algebra`, `Coalgebra` and `Executor` are the core. See [Moving from
+0.8](https://hylic-recursion.github.io/hylic-docs/moving.html).
+
+### Changed
+
+- `hylo(graph, fold).run(&exec, root)`. The chains of `hylic-pipeline` are
+  methods of `Hylo`, and that crate ends with 0.8.
+- `accumulate` takes the child's result and `finalize` the heap by value.
+- Coalgebras hand out nodes by value. A tree in memory has `&T` as its nodes.
+- Closures may borrow, and nothing needs `Clone`, on the funnel as well.
+- The funnel asks for `Heap: Send` (#3).
+
+### Removed
+
+- The domains `Shared`, `Local` and `Owned`, with the types and lifts that each
+  had. `SharedFold` and `SharedTreeish` give a computation a name.
+- `PerWorkerSpec::deque_capacity`, `GraphHeavy` and `Robust`.
+
+### Fixed
+
+- An idle worker could miss a task (#4).
+- A fold that panicked leaked what it held.
+
 ## [0.8.3] — 2026-12-31
 
 ### Fixed
