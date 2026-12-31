@@ -1,9 +1,9 @@
 [package]
 name = "hylic"
-version = "0.8.3"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.75"
-description = "Composable tree computation: monoidal catamorphisms with parallel execution."
+description = "Tree computation as algebra, coalgebra and executor, sequential or in parallel."
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/hylic-recursion/hylic"

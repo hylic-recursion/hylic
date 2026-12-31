@@ -21,16 +21,23 @@ pub struct TreeFormatCfg<N> {
 impl<N> TreeFormatCfg<N> {
     /// `node[child, child]`
     pub fn default_oneline(format_n: impl Fn(&N) -> String + Send + Sync + 'static) -> Self {
-        Self::new(format_n, [", ", "[", "]", ""])
+        Self::new(format_n, ", ", "[", "]", "")
     }
 
     /// A line for each node.
     pub fn default_multiline(format_n: impl Fn(&N) -> String + Send + Sync + 'static) -> Self {
-        Self::new(format_n, [",\n", "[\n", "\n]", "  "])
+        Self::new(format_n, ",\n", "[\n", "\n]", "  ")
     }
 
-    fn new(format_n: impl Fn(&N) -> String + Send + Sync + 'static, parts: [&str; 4]) -> Self {
-        let [separator, open, close, indent] = parts.map(String::from);
+    /// Each part in turn.
+    pub fn new(
+        format_n: impl Fn(&N) -> String + Send + Sync + 'static,
+        separator: &str,
+        open: &str,
+        close: &str,
+        indent: &str,
+    ) -> Self {
+        let [separator, open, close, indent] = [separator, open, close, indent].map(String::from);
         TreeFormatCfg {
             format_n: Arc::new(format_n),
             separator,
@@ -55,7 +62,7 @@ impl<N> TreeFormatCfg<N> {
         &self,
     ) -> impl EnterAlgebra<N, VecHeap<N, String>, Heap = VecHeap<N, String>, Out = String> + Send + Sync
     where
-        N: Clone + 'static,
+        N: Clone,
     {
         let cfg = self.clone();
         vec_fold(move |h: VecHeap<N, String>| cfg.format(&h.node, &h.childresults))

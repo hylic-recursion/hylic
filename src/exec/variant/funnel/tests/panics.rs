@@ -104,7 +104,14 @@ fn a_panic_leaks_nothing() {
         assert_eq!(outcome.is_err(), at < 63);
         assert_eq!(ALIVE.load(Ordering::Relaxed), 0, "at {at} with {n_workers} workers");
     }
-    for at in if cfg!(miri) { &[1, 16, 40][..] } else { &[0, 1, 14, 16, 40, 62, 99] }.iter().copied() {
+    for at in if cfg!(miri) {
+        &[1, 16, 40][..]
+    } else {
+        &[0, 1, 14, 16, 40, 62, 99]
+    }
+    .iter()
+    .copied()
+    {
         for n_workers in [0, 1, 3] {
             panics_at::<policy::Default>(at, n_workers);
             panics_at::<policy::SharedDefault>(at, n_workers);
