@@ -9,19 +9,14 @@
 //! Push/pop only touch the owner's line; steal only touches the stealer's
 //! line. No false sharing under concurrent push+steal.
 //!
-//! Buffer uses `ManuallyDrop<T>` to prevent double-free on speculative reads:
-//! steal() and pop() read before the ownership CAS. On CAS failure, the
-//! ManuallyDrop wrapper ensures the speculative copy is NOT dropped — the
-//! winning thread takes ownership and drops it.
+//! A read before the ownership CAS yields `MaybeUninit<T>`; only the winner
+//! assumes it.
 
 use std::cell::UnsafeCell;
-use std::mem::{ManuallyDrop, MaybeUninit};
+use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicIsize, Ordering, fence};
 
-/// A slot in the deque buffer. ManuallyDrop prevents the speculative-read
-/// double-free: reads produce `ManuallyDrop<T>` which has a no-op destructor.
-/// Only the thread that wins the ownership race calls into_inner().
-struct Slot<T>(UnsafeCell<MaybeUninit<ManuallyDrop<T>>>);
+struct Slot<T>(UnsafeCell<MaybeUninit<T>>);
 
 impl<T> Slot<T> {
     fn new() -> Self {
@@ -29,24 +24,19 @@ impl<T> Slot<T> {
     }
 
     /// # Safety
-    /// Caller must ensure no other thread reads this slot during the write.
-    /// In the deque, push() writes before incrementing bottom, and no
-    /// stealer reads beyond bottom.
+    /// Nobody owns what the slot holds.
     unsafe fn write(&self, value: T) {
         // SAFETY: forwarded from fn contract.
         unsafe {
-            (*self.0.get()).write(ManuallyDrop::new(value));
+            (*self.0.get()).write(value);
         }
     }
 
     /// # Safety
-    /// Slot must have been initialized by a prior write() and not
-    /// already consumed. The ManuallyDrop wrapper tolerates aliased
-    /// speculative reads: only the CAS winner eventually calls
-    /// `into_inner` to take ownership.
-    unsafe fn read_speculative(&self) -> ManuallyDrop<T> {
+    /// The result is a `T` only for the thread that wins the position.
+    unsafe fn read_speculative(&self) -> MaybeUninit<T> {
         // SAFETY: forwarded from fn contract.
-        unsafe { (*self.0.get()).assume_init_read() }
+        unsafe { std::ptr::read(self.0.get()) }
     }
 }
 
@@ -104,8 +94,7 @@ impl<T> WorkerDeque<T> {
             // SAFETY: the slot at position `b` was written by a prior
             // push and never consumed (pop is single-threaded; steal
             // operates on `top`, not `bottom`). If t < b the slot
-            // belongs to us; if t == b a stealer may race but the
-            // ManuallyDrop wrapper makes the speculative read safe.
+            // belongs to us; if t == b a stealer may race for it.
             let item = unsafe { self.buffer[(b & self.mask) as usize].read_speculative() };
             if t == b {
                 if self
@@ -119,7 +108,8 @@ impl<T> WorkerDeque<T> {
                 }
                 self.bottom.0.store(t + 1, Ordering::Relaxed);
             }
-            Some(ManuallyDrop::into_inner(item))
+            // SAFETY: the position is ours.
+            Some(unsafe { item.assume_init() })
         } else {
             self.bottom.0.store(t, Ordering::Relaxed);
             None
@@ -138,8 +128,7 @@ impl<T> WorkerDeque<T> {
             }
 
             // SAFETY: slot at position `t` was written by a push before
-            // bottom reached `t + 1`. The read is speculative — the
-            // ManuallyDrop wrapper makes a losing CAS harmless.
+            // bottom reached `t + 1`.
             let item = unsafe { self.buffer[(t & self.mask) as usize].read_speculative() };
             if self
                 .top
@@ -147,7 +136,8 @@ impl<T> WorkerDeque<T> {
                 .compare_exchange_weak(t, t + 1, Ordering::SeqCst, Ordering::Relaxed)
                 .is_ok()
             {
-                return Some(ManuallyDrop::into_inner(item));
+                // SAFETY: the CAS won the position.
+                return Some(unsafe { item.assume_init() });
             }
         }
     }
