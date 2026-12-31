@@ -1,11 +1,11 @@
-//! ψ : N → \[N\], the shape of a tree.
+//! `ψ : N → [N]`, the shape of a tree.
 
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
 // ANCHOR: coalgebra_trait
-/// ψ : N → \[N\]
+/// `ψ : N → [N]`
 pub trait Coalgebra<N> {
     /// Hands each child of `node` to `f`, in order.
     fn visit(&self, node: &N, f: &mut dyn FnMut(N));

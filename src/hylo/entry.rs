@@ -8,13 +8,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 // ANCHOR: enter
-/// E → \[N\], the roots of an entry.
+/// `E → [N]`, the roots of an entry.
 pub trait EnterCoalgebra<N, E: ?Sized>: Coalgebra<N> {
     /// Hands each root to `f`, in order.
     fn enter(&self, entry: &E, f: &mut dyn FnMut(N));
 }
 
-/// H → Heap, the entry's own heap.
+/// `H → Heap`, the entry's own heap.
 pub trait EnterAlgebra<N, H>: Algebra<N> {
     /// Takes the place of `init`.
     fn enter(&self, heap: H) -> Self::Heap;

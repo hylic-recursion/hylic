@@ -1,11 +1,11 @@
-//! φ : N × \[Out\] → Out, what a tree comes to.
+//! `φ : N × [Out] → Out`, what a tree comes to.
 
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
 // ANCHOR: algebra_trait
-/// φ : N × \[Out\] → Out, one child at a time:
+/// `φ : N × [Out] → Out`, one child at a time:
 /// `φ(n, rs) = finalize(foldl accumulate (init n) rs)`.
 pub trait Algebra<N> {
     /// What a node holds until its last child is in.
