@@ -9,13 +9,13 @@
 
 use super::super::dispatch::view::FoldView;
 use super::super::dispatch::worker::WorkerCtx;
-use super::super::infra::arena::Arena;
+use super::super::infra::arena::{Arena, ArenaIdx};
 use super::super::infra::cont_arena::ContArena;
 use super::super::policy::FunnelPolicy;
 use super::super::policy::accumulate::AccumulateStrategy;
 use super::chain::SlotRef;
 use super::cont::{ChainNode, Cont, FunnelTask};
-use crate::ops::{FoldOps, TreeOps};
+use crate::{Algebra, Coalgebra};
 use std::sync::atomic::Ordering;
 
 // ── Shared immutable context (created once, passed by &ref) ──
@@ -27,12 +27,8 @@ pub(crate) struct WalkCtx<'a, F, G, H, R, P: FunnelPolicy> {
     pub(crate) view: &'a FoldView<'a>,
     pub(crate) chain_arena: &'a Arena<ChainNode<H, R>>,
     pub(crate) cont_arena: &'a ContArena<Cont<H, R>>,
-    pub(crate) _policy: std::marker::PhantomData<P>,
+    pub(crate) _policy: std::marker::PhantomData<fn() -> P>,
 }
-
-// SAFETY: dispatch keeps the data until every worker has left the fold.
-unsafe impl<F: Sync, G: Sync, H, R: Send, P: FunnelPolicy> Send for WalkCtx<'_, F, G, H, R, P> {}
-unsafe impl<F: Sync, G: Sync, H, R: Send, P: FunnelPolicy> Sync for WalkCtx<'_, F, G, H, R, P> {}
 
 impl<'a, F, G, H, R, P: FunnelPolicy> WalkCtx<'a, F, G, H, R, P> {
     pub(crate) fn fold_ref(&self) -> &'a F {
@@ -58,11 +54,11 @@ pub(crate) fn fire_cont<N, H, R, F, G, P: FunnelPolicy>(
     mut cont: Cont<H, R>,
     mut result: R,
 ) where
-    F: FoldOps<N, H, R> + 'static,
-    G: TreeOps<N> + 'static,
-    N: Clone + Send + 'static,
-    H: 'static,
-    R: Send + 'static,
+    F: Algebra<N, Heap = H, Out = R> + Sync,
+    G: Coalgebra<N> + Sync,
+    N: Send,
+    H: Send,
+    R: Send,
 {
     loop {
         match cont {
@@ -78,8 +74,8 @@ pub(crate) fn fire_cont<N, H, R, F, G, P: FunnelPolicy>(
             }
             Cont::Direct { mut heap, parent_idx } => {
                 let fold = ctx.fold_ref();
-                fold.accumulate(&mut heap, &result);
-                result = fold.finalize(&heap);
+                fold.accumulate(&mut heap, result);
+                result = fold.finalize(heap);
                 // SAFETY: parent_idx came from cont_arena.alloc in
                 // walk_cps; Direct conts are consumed exactly once
                 // (the child's fire_cont path), so this take is the
@@ -108,95 +104,78 @@ pub(crate) fn fire_cont<N, H, R, F, G, P: FunnelPolicy>(
 // ANCHOR_END: fire_cont
 
 // ANCHOR: walk_cps
-pub(crate) fn walk_cps<N, H, R, F, G, P: FunnelPolicy>(
+pub(crate) fn walk_cps<N, H, R, F, G, P: FunnelPolicy>(wctx: &WorkerCtx<N, H, R, F, G, P>, node: N, cont: Cont<H, R>)
+where
+    F: Algebra<N, Heap = H, Out = R> + Sync,
+    G: Coalgebra<N> + Sync,
+    N: Send,
+    H: Send,
+    R: Send,
+{
+    let mut next = Some((node, cont));
+    while let Some((node, cont)) = next {
+        let heap = wctx.ctx.fold_ref().init(&node);
+        next = expand(wctx, heap, |f| wctx.ctx.graph_ref().visit(&node, f), cont);
+    }
+}
+
+/// Pushes every child but the first, which it returns.
+pub(crate) fn expand<N, H, R, F, G, P: FunnelPolicy>(
     wctx: &WorkerCtx<N, H, R, F, G, P>,
-    mut node: N,
-    mut cont: Cont<H, R>,
-) where
-    F: FoldOps<N, H, R> + 'static,
-    G: TreeOps<N> + 'static,
-    N: Clone + Send + 'static,
-    H: 'static,
-    R: Send + 'static,
+    heap: H,
+    children: impl FnOnce(&mut dyn FnMut(N)),
+    cont: Cont<H, R>,
+) -> Option<(N, Cont<H, R>)>
+where
+    F: Algebra<N, Heap = H, Out = R> + Sync,
+    G: Coalgebra<N> + Sync,
+    N: Send,
+    H: Send,
+    R: Send,
 {
     let ctx = wctx.ctx;
-    loop {
-        let fold = ctx.fold_ref();
-        let graph = ctx.graph_ref();
-        let chain_arena = ctx.chain_arena();
-        let cont_arena = ctx.cont_arena();
-        let heap = fold.init(&node);
+    let fold = ctx.fold_ref();
+    let mut own = Some((heap, cont));
+    let mut first: Option<N> = None;
+    let mut chain: Option<(ArenaIdx, &ChainNode<H, R>)> = None;
 
-        let mut child_count = 0usize;
-        let mut first_child: Option<N> = None;
-        let mut chain_idx: Option<super::super::infra::arena::ArenaIdx> = None;
-        let mut heap_opt = Some(heap);
-        let mut cont_opt = Some(cont);
-
-        wctx.reset_wake();
-        graph.visit(&node, &mut |child: &N| {
-            child_count += 1;
-            if child_count == 1 {
-                first_child = Some(child.clone());
-            } else {
-                if child_count == 2 {
-                    let cn = ChainNode::new(heap_opt.take().unwrap(), cont_opt.take().unwrap());
-                    let idx = chain_arena.alloc(cn);
-                    // SAFETY: idx was just returned by chain_arena.alloc
-                    // (or a prior iteration within this visit closure) and
-                    // the arena lives for the pool duration.
-                    let node_ref = unsafe { chain_arena.get(idx) };
-                    node_ref.chain.append_slot();
-                    chain_idx = Some(idx);
-                }
-                let idx = chain_idx.unwrap();
-                // SAFETY: idx was just returned by chain_arena.alloc
-                // (or a prior iteration within this visit closure) and
-                // the arena lives for the pool duration.
-                let node_ref = unsafe { chain_arena.get(idx) };
-                let slot = node_ref.chain.append_slot();
-                wctx.push_task(FunnelTask::Walk {
-                    child: child.clone(),
-                    cont: Cont::Slot { node: idx, slot },
-                });
-            }
-        });
-
-        match child_count {
-            0 => {
-                let heap = heap_opt.take().unwrap();
-                let cont = cont_opt.take().unwrap();
-                let result = fold.finalize(&heap);
-                fire_cont::<N, H, R, F, G, P>(ctx, cont, result);
-                return;
-            }
-            1 => {
-                let child = first_child.unwrap();
-                let heap = heap_opt.take().unwrap();
-                let parent_cont = cont_opt.take().unwrap();
-                let parent_idx = cont_arena.alloc(parent_cont);
-                node = child;
-                cont = Cont::Direct { heap, parent_idx };
-            }
-            _ => {
-                let idx = chain_idx.unwrap();
-                // SAFETY: idx came from chain_arena.alloc above.
-                let cn = unsafe { chain_arena.get(idx) };
-                let fold = ctx.fold_ref();
-                let set_total_result = P::Accumulate::set_total(&cn.chain, fold);
-                if let Some(finalized) = set_total_result {
-                    let parent = cn.take_parent_cont();
-                    fire_cont::<N, H, R, F, G, P>(ctx, parent, finalized);
-                    return;
-                }
-                let child = first_child.unwrap();
-                node = child;
-                cont = Cont::Slot {
-                    node: idx,
-                    slot: SlotRef(0),
-                };
-            }
+    wctx.reset_wake();
+    children(&mut |child: N| {
+        if first.is_none() {
+            first = Some(child);
+            return;
         }
+        let (idx, node) = *chain.get_or_insert_with(|| {
+            let (heap, cont) = own.take().expect("moved once");
+            let idx = ctx.chain_arena().alloc(ChainNode::new(heap, cont));
+            // SAFETY: idx was just allocated, and nodes are never taken.
+            let node = unsafe { ctx.chain_arena().get(idx) };
+            node.chain.append_slot();
+            (idx, node)
+        });
+        let slot = node.chain.append_slot();
+        wctx.push_task(FunnelTask::Walk {
+            child,
+            cont: Cont::Slot { node: idx, slot },
+        });
+    });
+
+    match (first, own, chain) {
+        (None, Some((heap, cont)), _) => {
+            fire_cont::<N, H, R, F, G, P>(ctx, cont, fold.finalize(heap));
+            None
+        }
+        (Some(child), Some((heap, parent)), _) => {
+            let parent_idx = ctx.cont_arena().alloc(parent);
+            Some((child, Cont::Direct { heap, parent_idx }))
+        }
+        (Some(child), None, Some((node, chain_node))) => {
+            // The first child has not delivered, so this is never the last event.
+            let finalized = P::Accumulate::set_total(&chain_node.chain, fold);
+            debug_assert!(finalized.is_none());
+            Some((child, Cont::Slot { node, slot: SlotRef(0) }))
+        }
+        _ => unreachable!("a second child has a first"),
     }
 }
 // ANCHOR_END: walk_cps
@@ -206,11 +185,11 @@ pub(crate) fn execute_task<N, H, R, F, G, P: FunnelPolicy>(
     wctx: &WorkerCtx<N, H, R, F, G, P>,
     task: FunnelTask<N, H, R>,
 ) where
-    F: FoldOps<N, H, R> + 'static,
-    G: TreeOps<N> + 'static,
-    N: Clone + Send + 'static,
-    H: 'static,
-    R: Send + 'static,
+    F: Algebra<N, Heap = H, Out = R> + Sync,
+    G: Coalgebra<N> + Sync,
+    N: Send,
+    H: Send,
+    R: Send,
 {
     match task {
         FunnelTask::Walk { child, cont } => walk_cps(wctx, child, cont),

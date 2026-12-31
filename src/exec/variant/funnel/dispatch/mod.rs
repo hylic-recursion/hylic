@@ -7,14 +7,14 @@ use self::view::FoldView;
 use self::worker::{FoldState, WorkerCtx, worker_entry};
 use super::Spec;
 use super::cps::cont::{ChainNode, Cont, RootCell};
-use super::cps::walk::{WalkCtx, execute_task, walk_cps};
+use super::cps::walk::{WalkCtx, execute_task, expand, walk_cps};
 use super::infra::arena::Arena;
 use super::infra::cont_arena::ContArena;
 use super::policy::FunnelPolicy;
 use super::policy::queue::{TaskOps, WorkStealing};
 use super::policy::wake::WakeStrategy;
 use super::pool::{Backoff, Job, PoolState, dispatch};
-use crate::ops::{FoldOps, TreeOps};
+use crate::{Algebra, Coalgebra};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -35,16 +35,17 @@ impl Drop for Finishing<'_> {
 pub(crate) fn run_fold<N, H, R, F, G, P: FunnelPolicy>(
     fold: &F,
     graph: &G,
-    root: &N,
+    heap: H,
+    roots: impl FnOnce(&mut dyn FnMut(N)),
     pool_state: &PoolState,
     spec: &Spec<P>,
 ) -> R
 where
-    F: FoldOps<N, H, R> + 'static,
-    G: TreeOps<N> + 'static,
-    N: Clone + Send + 'static,
-    H: 'static,
-    R: Send + 'static,
+    F: Algebra<N, Heap = H, Out = R> + Sync,
+    G: Coalgebra<N> + Sync,
+    N: Send,
+    H: Send,
+    R: Send,
 {
     let store = P::Queue::create_store(&spec.queue, pool_state.n_threads);
     let chain_arena = Arena::<ChainNode<H, R>>::new();
@@ -71,11 +72,8 @@ where
         ctx: &ctx,
         store: &store,
     };
-    // The ONE unsafe boundary: erase typed FoldState to *const () for the Job.
-    let job = Job {
-        call: worker_entry::<N, H, R, F, G, P>,
-        data: &state as *const FoldState<N, H, R, F, G, P> as *const (),
-    };
+    let work = |thread_idx| worker_entry::<N, H, R, F, G, P>(&state, thread_idx);
+    let job = Job(&work);
 
     dispatch(pool_state, &job, || {
         let _finishing = Finishing(&view);
@@ -88,7 +86,9 @@ where
             wake_state,
         };
 
-        walk_cps(&wctx, root.clone(), Cont::Root(&root_cell as *const RootCell<R>));
+        if let Some((node, cont)) = expand(&wctx, heap, roots, Cont::Root(&root_cell)) {
+            walk_cps(&wctx, node, cont);
+        }
 
         let mut backoff = Backoff::new();
         while !root_cell.is_done() {

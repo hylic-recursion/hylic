@@ -2,16 +2,12 @@
 //!
 //! Each `Dir` has an own size and zero or more children. The total
 //! size of a directory is its own size plus the sum of its
-//! descendants'. This example constructs the fold, the treeish
-//! describing the tree structure, and runs them under the sequential
-//! executor.
+//! descendants'.
 //!
 //! Run with: `cargo run --example directory_size -p hylic`
 
-use hylic::domain::shared as dom;
-use hylic::graph;
+use hylic::prelude::*;
 
-#[derive(Clone)]
 struct Dir {
     name: String,
     own_size: u64,
@@ -58,22 +54,17 @@ fn main() {
         ],
     };
 
-    // The treeish: given a directory, yield its subdirectories as
-    // children of the fold's walk.
-    let structure = graph::treeish(|d: &Dir| d.children.clone());
+    // ψ: the directories in a directory.
+    let structure = treeish_in(|d: &Dir| &d.children[..]);
 
-    // The fold, in its three phases:
-    //   init       — seed the accumulator with the node's own size
-    //   accumulate — add each child's total into the accumulator
-    //   finalize   — emit the accumulator as the node's result
-    let sum = dom::fold(
-        |d: &Dir| d.own_size,
-        |acc: &mut u64, child_total: &u64| *acc += child_total,
-        |acc: &u64| *acc,
+    // φ: a directory's own size, and that of each child.
+    let sum = fold(
+        |d: &&Dir| d.own_size,
+        |total: &mut u64, r: u64| *total += r,
+        |total| total,
     );
 
-    // Run sequentially under the Fused executor.
-    let total: u64 = dom::FUSED.run(&sum, &structure, &root);
+    let total = hylo(structure, sum).run(&Fused, &root);
 
     println!("Total size of '{}': {} bytes", root.name, total);
     assert_eq!(total, 4_096 + 8_192 + 12_288 + 6_144 + 2_048 + 4_096 + 1_024);

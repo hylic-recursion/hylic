@@ -1,50 +1,25 @@
-//! Fused executor: zero-overhead sequential recursive traversal.
-//! Supports ALL domains and ALL graph types.
+//! The sequential executor: plain recursion.
 
-#![allow(missing_docs)] // implementation surface; items documented at the trait/type they implement
+use super::super::{Each, Executor};
+use crate::{Algebra, Coalgebra};
 
-use super::super::{Executor, ExecutorSpec};
-use crate::domain::Domain;
-use crate::ops::{FoldOps, TreeOps};
-
-pub struct Spec;
-
-impl Clone for Spec {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl Copy for Spec {}
-impl std::fmt::Debug for Spec {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "Fused")
-    }
-}
-
-impl ExecutorSpec for Spec {
-    type Resource<'r> = ();
-    type Session<'s> = Self;
-    fn attach(self, _: Self::Resource<'_>) -> Self::Session<'_> {
-        self
-    }
-    fn with_session<R>(&self, f: impl FnOnce(&Self) -> R) -> R {
-        f(self)
-    }
-}
-
-impl<N: 'static, R: 'static, D: Domain<N>, G: TreeOps<N> + 'static> Executor<N, R, D, G> for Spec {
-    fn run<H: 'static>(&self, fold: &D::Fold<H, R>, graph: &G, root: &N) -> R {
-        recurse(fold, graph, root)
-    }
-}
+/// Runs on the calling thread, for any algebra and coalgebra.
+#[derive(Clone, Copy, Debug)]
+pub struct Fused;
 
 // ANCHOR: run_inner
-fn recurse<N, H, R>(fold: &impl FoldOps<N, H, R>, graph: &impl TreeOps<N>, node: &N) -> R {
-    let mut heap = fold.init(node);
-    graph.visit(node, &mut |child: &N| {
-        let r = recurse(fold, graph, child);
-        fold.accumulate(&mut heap, &r);
-    });
-    fold.finalize(&heap)
+impl<N, G: Coalgebra<N>, A: Algebra<N>> Executor<N, G, A> for Fused {
+    fn forest(&self, graph: &G, algebra: &A, mut heap: A::Heap, roots: &mut Each<N>) -> A::Out {
+        roots(&mut |n| algebra.accumulate(&mut heap, self.run(graph, algebra, n)));
+        algebra.finalize(heap)
+    }
+
+    fn run(&self, graph: &G, algebra: &A, root: N) -> A::Out {
+        let mut heap = algebra.init(&root);
+        graph.visit(&root, &mut |n| {
+            algebra.accumulate(&mut heap, self.run(graph, algebra, n))
+        });
+        algebra.finalize(heap)
+    }
 }
 // ANCHOR_END: run_inner

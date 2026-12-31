@@ -9,10 +9,6 @@ pub struct EveryPush;
 
 #[derive(Clone, Copy, Default)]
 pub struct EveryPushSpec;
-// SAFETY: unit spec with no interior mutability.
-unsafe impl Send for EveryPushSpec {}
-unsafe impl Sync for EveryPushSpec {}
-
 impl WakeStrategy for EveryPush {
     type Spec = EveryPushSpec;
     type State = ();

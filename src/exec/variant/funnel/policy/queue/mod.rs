@@ -17,8 +17,7 @@ use crate::exec::funnel::cps::cont::FunnelTask;
 // ANCHOR: task_ops
 /// Per-worker task operations. Each WorkStealing::Handle implements this.
 pub trait TaskOps<N, H, R> {
-    /// Some(task) hands the task back; the caller executes it.
-    fn push(&self, task: FunnelTask<N, H, R>) -> Option<FunnelTask<N, H, R>>;
+    fn push(&self, task: FunnelTask<N, H, R>);
     fn try_acquire(&self) -> Option<FunnelTask<N, H, R>>;
 }
 // ANCHOR_END: task_ops
@@ -27,19 +26,14 @@ pub trait TaskOps<N, H, R> {
 /// A work-stealing strategy. Associates typed Store and Handle via GATs.
 pub trait WorkStealing: 'static {
     type Spec: Copy + Default + Send + Sync;
-    type Store<N: Send + 'static, H: 'static, R: Send + 'static>: Send + Sync;
-    type Handle<'a, N: Send + 'static, H: 'static, R: Send + 'static>: TaskOps<N, H, R>
+    type Store<N: Send, H: Send, R: Send>: Send + Sync;
+    type Handle<'a, N: Send + 'a, H: Send + 'a, R: Send + 'a>: TaskOps<N, H, R>
     where
         Self: 'a;
 
-    fn create_store<N: Send + 'static, H: 'static, R: Send + 'static>(
-        spec: &Self::Spec,
-        n_workers: usize,
-    ) -> Self::Store<N, H, R>;
+    fn create_store<N: Send, H: Send, R: Send>(spec: &Self::Spec, n_workers: usize) -> Self::Store<N, H, R>;
 
-    fn reset_store<N: Send + 'static, H: 'static, R: Send + 'static>(store: &mut Self::Store<N, H, R>);
-
-    fn handle<'a, N: Send + 'static, H: 'static, R: Send + 'static>(
+    fn handle<'a, N: Send + 'a, H: Send + 'a, R: Send + 'a>(
         store: &'a Self::Store<N, H, R>,
         worker_idx: usize,
     ) -> Self::Handle<'a, N, H, R>;

@@ -7,29 +7,20 @@
 //! are shared across folds. Each `run_fold` allocates its own typed state.
 //!
 //! Fold dispatch is serialized per pool (one fold at a time). Workers
-//! run in parallel within each fold. See public-surface/07-pool-concurrency.md.
+//! run in parallel within each fold.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 
 use super::infra::eventcount::EventCount;
 
-// ── Job (type-erased, stack-local) ───────────────────
+// ── Job ──────────────────────────────────────────────
 
 // ANCHOR: job_struct
-#[repr(C)]
-pub(crate) struct Job {
-    pub call: unsafe fn(*const (), usize),
-    pub data: *const (),
-}
+/// What each worker does, by its index. The pool erases the lifetime, and
+/// `Sealing` keeps to it.
+pub(crate) struct Job<'a>(pub &'a (dyn Fn(usize) + Sync));
 // ANCHOR_END: job_struct
-
-// SAFETY: Job is a raw fn-pointer + *const (). Soundness is upheld by
-// dispatch, which seals the job pointer and latches on `in_job` before
-// the Job's referent (stack-local FoldState) can be dropped. See
-// dispatch + pool_thread for the full protocol.
-unsafe impl Send for Job {}
-unsafe impl Sync for Job {}
 
 // ── PoolState ────────────────────────────────────────
 
@@ -156,7 +147,7 @@ impl Backoff {
 // CPS lifecycle: publish → body → seal → latch.
 // The body just does fold work and returns a result.
 // All pool-thread synchronization is dispatch's responsibility.
-pub(crate) fn dispatch<R>(state: &PoolState, job: &Job, body: impl FnOnce() -> R) -> R {
+pub(crate) fn dispatch<R>(state: &PoolState, job: &Job<'_>, body: impl FnOnce() -> R) -> R {
     let _guard = state.dispatch_lock.lock().unwrap();
     if state.poisoned.load(Ordering::Acquire) {
         panic!("the pool lost a worker to a panic and serves no further fold");
@@ -199,16 +190,9 @@ fn pool_thread(state: &PoolState, thread_idx: usize) {
         let ptr = state.job_ptr.load(Ordering::SeqCst);
         if !ptr.is_null() {
             // SAFETY: the seal was not seen, so Sealing waits for this
-            // thread and the referent is live.
+            // thread and the job is live.
             let job = unsafe { &*(ptr as *const Job) };
-            // SAFETY: `job.call` is the worker_entry function for the
-            // matching FoldState; `job.data` is a `*const FoldState<…>`
-            // cast erased at the Job boundary. The caller (dispatch)
-            // guarantees the FoldState is live for the duration of
-            // this call via the same `in_job` latch.
-            unsafe {
-                (job.call)(job.data, thread_idx);
-            }
+            (job.0)(thread_idx);
         }
     }
 }
@@ -224,8 +208,7 @@ mod tests {
         violations: AtomicUsize,
     }
 
-    unsafe fn check_live(data: *const (), _thread_idx: usize) {
-        let flag = unsafe { &*(data as *const LiveFlag) };
+    fn check_live(flag: &LiveFlag) {
         if !flag.alive.load(Ordering::Acquire) {
             flag.violations.fetch_add(1, Ordering::Relaxed);
         }
@@ -246,10 +229,8 @@ mod tests {
         Pool::with(n_workers, |pool| {
             for i in 0..iters {
                 flag.alive.store(true, Ordering::Release);
-                let job = Job {
-                    call: check_live,
-                    data: (&flag as *const LiveFlag) as *const (),
-                };
+                let watch = |_: usize| check_live(&flag);
+                let job = Job(&watch);
                 dispatch(pool.state, &job, || {
                     for _ in 0..(i & 7) {
                         std::hint::spin_loop();

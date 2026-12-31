@@ -4,19 +4,18 @@ use std::thread::{self, ThreadId};
 use std::time::Duration;
 
 use super::*;
-use crate::domain::shared as dom;
 
 const SLOW: Duration = Duration::from_secs(2);
 const LETS_A_WORKER_STEAL: Duration = Duration::from_millis(50);
 
-fn root_with_two_leaves() -> crate::graph::Treeish<u32> {
-    crate::graph::treeish(|n: &u32| if *n == 0 { vec![] } else { vec![0; 2] })
+fn root_with_two_leaves() -> impl Coalgebra<u32> + Sync {
+    crate::treeish(|n: &u32| if *n == 0 { vec![] } else { vec![0; 2] })
 }
 
 #[test]
 fn a_slow_leaf_on_a_worker() {
     let caller = thread::current().id();
-    let fold = dom::fold(
+    let fold = fold(
         move |n: &u32| {
             if *n == 0 {
                 let on_caller = thread::current().id() == caller;
@@ -24,27 +23,27 @@ fn a_slow_leaf_on_a_worker() {
             }
             1u32
         },
-        |h: &mut u32, r: &u32| *h += r,
-        |h: &u32| *h,
+        |h: &mut u32, r: u32| *h += r,
+        |h: u32| h,
     );
-    let sum = with_exec::<policy::Default, _>(2, |exec| exec.run(&fold, &root_with_two_leaves(), &1));
+    let sum = with_exec::<policy::Default, _>(2, |exec| exec.run(&root_with_two_leaves(), &fold, 1));
     assert_eq!(sum, 3);
 }
 
 #[test]
 fn a_slow_accumulate_on_arrival() {
-    let fold = dom::fold(
+    let fold = fold(
         |_: &u32| {
             thread::sleep(LETS_A_WORKER_STEAL);
             1u32
         },
-        |h: &mut u32, r: &u32| {
+        |h: &mut u32, r: u32| {
             thread::sleep(SLOW);
             *h += r;
         },
-        |h: &u32| *h,
+        |h: u32| h,
     );
-    let sum = with_exec::<policy::WideLight, _>(2, |exec| exec.run(&fold, &root_with_two_leaves(), &1));
+    let sum = with_exec::<policy::WideLight, _>(2, |exec| exec.run(&root_with_two_leaves(), &fold, 1));
     assert_eq!(sum, 3);
 }
 
@@ -65,24 +64,24 @@ impl Drop for SlowToDrop {
 #[test]
 fn a_slow_drop_on_a_worker() {
     let caller = thread::current().id();
-    let graph = crate::graph::treeish(|n: &SlowToDrop| {
+    let graph = crate::treeish(|n: &SlowToDrop| {
         let leaf = SlowToDrop {
             is_leaf: true,
             caller: n.caller,
         };
         if n.is_leaf { vec![] } else { vec![leaf.clone(), leaf] }
     });
-    let fold = dom::fold(
+    let fold = fold(
         move |n: &SlowToDrop| {
             if n.is_leaf && thread::current().id() == caller {
                 thread::sleep(LETS_A_WORKER_STEAL);
             }
             1u32
         },
-        |h: &mut u32, r: &u32| *h += r,
-        |h: &u32| *h,
+        |h: &mut u32, r: u32| *h += r,
+        |h: u32| h,
     );
     let root = SlowToDrop { is_leaf: false, caller };
-    let sum = with_exec::<policy::Default, _>(2, |exec| exec.run(&fold, &graph, &root));
+    let sum = with_exec::<policy::Default, _>(2, |exec| exec.run(&graph, &fold, root));
     assert_eq!(sum, 3);
 }

@@ -9,10 +9,6 @@ pub struct EveryK<const K: u32>;
 
 #[derive(Clone, Copy, Default)]
 pub struct EveryKSpec;
-// SAFETY: unit spec with no interior mutability.
-unsafe impl Send for EveryKSpec {}
-unsafe impl Sync for EveryKSpec {}
-
 impl<const K: u32> WakeStrategy for EveryK<K> {
     type Spec = EveryKSpec;
     type State = u32;

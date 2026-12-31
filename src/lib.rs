@@ -1,29 +1,38 @@
-//! hylic — decomposed recursive tree computation.
+//! Tree computations as `h = φ ∘ F h ∘ ψ`.
 //!
-//! Separates what to compute ([`ops::FoldOps`]) from the tree structure
-//! ([`ops::TreeOps`]) and the executor ([`exec::Executor`]).
-//! Each piece is independently definable, transformable, and composable.
+//! A [`Coalgebra`] ψ gives the children of a node, an [`Algebra`] φ says what
+//! a node comes to, and an [`Executor`](exec::Executor) runs the two.
+//! [`Hylo`] pairs them, and its methods map one pair to another.
 //!
-//! Three boxing domains ([`domain`]) control how closures are stored:
-//! [`domain::Shared`] (Arc), [`domain::Local`] (Rc), [`domain::Owned`] (Box).
+//! ```
+//! use hylic::prelude::*;
+//!
+//! struct Dir { size: u64, children: Vec<Dir> }
+//! let dir = |size, children| Dir { size, children };
+//! let root = dir(1, vec![dir(2, vec![]), dir(3, vec![dir(4, vec![])])]);
+//!
+//! let total = hylo(
+//!     treeish_in(|d: &Dir| &d.children[..]),
+//!     fold(|d: &&Dir| d.size, |sum: &mut u64, r: u64| *sum += r, |sum| sum),
+//! );
+//! assert_eq!(total.run(&Fused, &root), 10);
+//! assert_eq!(total.run(&funnel::Spec::default(4), &root), 10);
+//! ```
 
 #![warn(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
-/// Domain markers and their storage-specific types (Shared, Local,
-/// Owned).
-pub mod domain;
-/// Executors and lifecycle types (`Executor`, `ExecutorSpec`,
-/// `Exec<D, S>`, plus variants `Fused` and `Funnel`).
+mod algebra;
+mod coalgebra;
 pub mod exec;
-/// Graph / Treeish types and callback-based visit plumbing.
-pub mod graph;
-/// Core operation traits: `FoldOps`, `TreeOps`, and the `Lift`
-/// family.
-pub mod ops;
-
-/// Common re-exports intended for `use hylic::prelude::*;`.
+pub mod hylo;
 pub mod prelude;
+
+pub use algebra::{Algebra, Fold, SharedFold, fold};
+pub use coalgebra::{
+    Coalgebra, InMemory, Listing, SharedTreeish, Visiting, children, treeish, treeish_in, treeish_visit,
+};
+pub use hylo::{Hylo, Lift, hylo};
 
 #[cfg(test)]
 mod tests;

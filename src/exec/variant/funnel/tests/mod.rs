@@ -17,8 +17,8 @@ use super::policy::queue::WorkStealing;
 use super::policy::wake::WakeStrategy;
 use super::policy::{self, FunnelPolicy};
 use super::{Pool, Spec};
-use crate::domain::shared as dom;
-use crate::exec::ExecutorSpec;
+use crate::exec::{Executor, Fused};
+use crate::{Algebra, Coalgebra, fold, treeish_in};
 
 pub(super) fn n_threads() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
@@ -32,7 +32,12 @@ pub(super) struct N {
     pub children: Vec<N>,
 }
 
-pub(super) fn big_tree(n: usize, bf: usize) -> N {
+/// Leaked, so that a test can name its type.
+pub(super) fn big_tree(n: usize, bf: usize) -> &'static N {
+    Box::leak(Box::new(built(n, bf)))
+}
+
+fn built(n: usize, bf: usize) -> N {
     if n == 0 {
         return N {
             val: 0,
@@ -103,18 +108,12 @@ pub(super) fn gen_adj(node_count: usize, bf: usize) -> std::sync::Arc<Vec<Vec<us
     std::sync::Arc::new(children)
 }
 
-pub(super) fn sum_fold() -> dom::Fold<N, i32, i32> {
-    dom::fold(
-        |n: &N| n.val,
-        |a: &mut i32, c: &i32| {
-            *a += c;
-        },
-        |h: &i32| *h,
-    )
+pub(super) fn sum_fold() -> impl Algebra<&'static N, Heap = i32, Out = i32> + Sync {
+    fold(|n: &&N| n.val, |a: &mut i32, c: i32| *a += c, |h: i32| h)
 }
 
-pub(super) fn n_graph() -> crate::graph::Treeish<N> {
-    crate::graph::treeish(|n: &N| n.children.clone())
+pub(super) fn n_graph() -> impl Coalgebra<&'static N> + Sync {
+    treeish_in(|n: &'static N| &n.children[..])
 }
 
 // ── Policy-generic helpers ───────────────────────────
@@ -123,7 +122,7 @@ pub(super) fn n_graph() -> crate::graph::Treeish<N> {
 pub(super) fn run_on_pool<P: FunnelPolicy, R>(
     pool: &Pool<'_>,
     n_workers: usize,
-    f: impl for<'s> FnOnce(&crate::exec::Exec<crate::domain::Shared, super::Session<'s, P>>) -> R,
+    f: impl for<'s> FnOnce(&super::Session<'s, P>) -> R,
 ) -> R {
     let spec = Spec::<P>::new(
         n_workers,
@@ -131,23 +130,22 @@ pub(super) fn run_on_pool<P: FunnelPolicy, R>(
         <P::Accumulate as AccumulateStrategy>::Spec::default(),
         <P::Wake as WakeStrategy>::Spec::default(),
     );
-    let exec = dom::exec(spec.attach(pool));
-    f(&exec)
+    f(&spec.attach(pool))
 }
 
 /// One-shot: create pool, run fold, destroy pool.
 pub(super) fn with_exec<P: FunnelPolicy, R>(
     n_workers: usize,
-    f: impl for<'s> FnOnce(&crate::exec::Exec<crate::domain::Shared, super::Session<'s, P>>) -> R,
+    f: impl for<'s> FnOnce(&super::Session<'s, P>) -> R,
 ) -> R {
     Pool::with(n_workers, |pool| run_on_pool::<P, _>(pool, n_workers, f))
 }
 
-pub(super) fn assert_matches_fused_with<P: FunnelPolicy>(tree: &N, n_workers: usize) {
+pub(super) fn assert_matches_fused_with<P: FunnelPolicy>(tree: &'static N, n_workers: usize) {
     let fold = sum_fold();
     let graph = n_graph();
-    let expected = dom::FUSED.run(&fold, &graph, tree);
+    let expected = Fused.run(&graph, &fold, tree);
     with_exec::<P, _>(n_workers, |exec| {
-        assert_eq!(exec.run(&fold, &graph, tree), expected);
+        assert_eq!(exec.run(&graph, &fold, tree), expected);
     });
 }

@@ -111,7 +111,7 @@ fn cross_subtree_interleaving_impl<P: FunnelPolicy>() {
 
         let s1 = seq.clone();
         let t1 = trace.clone();
-        let graph = crate::graph::treeish(move |n: &TaggedN| {
+        let graph = crate::treeish(move |n: &TaggedN| {
             std::thread::yield_now();
             t1.push(&s1, OP_VISIT, n.val, n.subtree);
             n.children.clone()
@@ -123,27 +123,27 @@ fn cross_subtree_interleaving_impl<P: FunnelPolicy>() {
         let t3 = trace.clone();
         let s4 = seq.clone();
         let t4 = trace.clone();
-        let fold = dom::fold(
+        let fold = fold(
             move |n: &TaggedN| -> i32 {
                 t2.push(&s2, 1, n.val, n.subtree);
                 n.val
             },
-            move |heap: &mut i32, child: &i32| {
+            move |heap: &mut i32, child: i32| {
                 t3.push(&s3, OP_ACCUMULATE, *heap, 255);
                 *heap += child;
             },
-            move |heap: &i32| -> i32 {
-                t4.push(&s4, 3, *heap, 255);
-                *heap
+            move |heap: i32| -> i32 {
+                t4.push(&s4, 3, heap, 255);
+                heap
             },
         );
 
-        let expected = dom::FUSED.run(&fold, &graph, &tree);
+        let expected = Fused.run(&graph, &fold, tree.clone());
 
         seq.store(0, Ordering::Relaxed);
         trace.len.store(0, Ordering::Relaxed);
 
-        let result = with_exec::<P, _>(n_workers, |exec| exec.run(&fold, &graph, &tree));
+        let result = with_exec::<P, _>(n_workers, |exec| exec.run(&graph, &fold, tree.clone()));
         assert_eq!(result, expected, "result mismatch on attempt {attempt}");
 
         let entries = trace.as_slice();

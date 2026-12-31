@@ -12,8 +12,6 @@ pub enum FunnelTask<N, H, R> {
 }
 // ANCHOR_END: funnel_task
 
-unsafe impl<N: Send, H, R: Send> Send for FunnelTask<N, H, R> {}
-
 // ANCHOR: cont_enum
 pub enum Cont<H, R> {
     /// Raw pointer to stack-local RootCell in run_fold.
@@ -30,7 +28,8 @@ pub enum Cont<H, R> {
 }
 // ANCHOR_END: cont_enum
 
-unsafe impl<H, R: Send> Send for Cont<H, R> {}
+// SAFETY: run_fold outlives every task, and one thread sets the root.
+unsafe impl<H: Send, R: Send> Send for Cont<H, R> {}
 
 // ANCHOR: chain_node
 pub(crate) struct ChainNode<H, R> {
@@ -39,8 +38,8 @@ pub(crate) struct ChainNode<H, R> {
 }
 // ANCHOR_END: chain_node
 
-unsafe impl<H, R: Send> Send for ChainNode<H, R> {}
-unsafe impl<H, R: Send> Sync for ChainNode<H, R> {}
+// SAFETY: the parent is taken once, by the finalizer.
+unsafe impl<H: Send, R: Send> Sync for ChainNode<H, R> {}
 
 impl<H, R> ChainNode<H, R> {
     pub(crate) fn new(heap: H, cont: Cont<H, R>) -> Self {
@@ -64,7 +63,6 @@ pub struct RootCell<R> {
     done: AtomicBool,
 }
 
-unsafe impl<R: Send> Send for RootCell<R> {}
 unsafe impl<R: Send> Sync for RootCell<R> {}
 
 impl<R> RootCell<R> {

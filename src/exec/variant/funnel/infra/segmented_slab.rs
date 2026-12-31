@@ -1,13 +1,12 @@
 //! `SegmentedSlab<T>`: a concurrent bump allocator whose values never move.
 
 use std::cell::UnsafeCell;
-use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::segments::Segments;
 
 pub(crate) struct SegmentedSlab<T> {
-    slots: Segments<UnsafeCell<MaybeUninit<T>>>,
+    slots: Segments<UnsafeCell<Option<T>>>,
     next: AtomicUsize,
 }
 
@@ -17,7 +16,7 @@ unsafe impl<T: Send + Sync> Sync for SegmentedSlab<T> {}
 impl<T> SegmentedSlab<T> {
     pub fn new() -> Self {
         SegmentedSlab {
-            slots: Segments::new(|| UnsafeCell::new(MaybeUninit::uninit())),
+            slots: Segments::new(|| UnsafeCell::new(None)),
             next: AtomicUsize::new(0),
         }
     }
@@ -27,36 +26,25 @@ impl<T> SegmentedSlab<T> {
         let idx = self.next.fetch_add(1, Ordering::Relaxed);
         // SAFETY: idx was just claimed, so the slot is ours.
         unsafe {
-            (*self.slots.slot(idx).get()).write(value);
+            *self.slots.slot(idx).get() = Some(value);
         }
         idx
     }
 
     /// # Safety
-    /// `idx` came from `alloc` on this slab.
+    /// `idx` came from `alloc` on this slab, and is never taken.
     #[inline]
     pub unsafe fn get_ref(&self, idx: usize) -> &T {
-        // SAFETY: forwarded from fn contract.
-        unsafe { (*self.slots.slot(idx).get()).assume_init_ref() }
+        // SAFETY: written by `alloc`, and only read since.
+        unsafe { (*self.slots.slot(idx).get()).as_ref() }.expect("allocated")
     }
 
     /// # Safety
     /// `idx` came from `alloc` on this slab, and is taken once.
     #[inline]
     pub unsafe fn take(&self, idx: usize) -> T {
-        // SAFETY: forwarded from fn contract.
-        unsafe { (*self.slots.slot(idx).get()).assume_init_read() }
-    }
-
-    /// Drops every allocated value; none may have been taken.
-    pub fn drop_allocated_values(&mut self) {
-        let count = std::mem::take(self.next.get_mut());
-        for idx in 0..count {
-            // SAFETY: &mut self, and every slot below `count` was written.
-            unsafe {
-                (*self.slots.slot(idx).get()).assume_init_drop();
-            }
-        }
+        // SAFETY: the one access after `alloc`.
+        unsafe { (*self.slots.slot(idx).get()).take() }.expect("taken once")
     }
 }
 
@@ -162,13 +150,10 @@ mod tests {
         }
         DROP_COUNT.store(0, Ordering::Relaxed);
         {
-            let mut slab = SegmentedSlab::new();
+            let slab = SegmentedSlab::new();
             slab.alloc(Dropper);
             slab.alloc(Dropper);
             slab.alloc(Dropper);
-            slab.drop_allocated_values();
-            // Prevent SegmentedSlab's own drop from running (we already cleaned up)
-            std::mem::forget(slab);
         }
         assert_eq!(DROP_COUNT.load(Ordering::Relaxed), 3);
     }

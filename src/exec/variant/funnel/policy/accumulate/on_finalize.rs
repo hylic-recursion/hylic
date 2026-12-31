@@ -7,25 +7,26 @@
 #![allow(missing_docs)] // module-level: public items are per-domain/per-policy mirrors of documented primitives
 
 use super::AccumulateStrategy;
+use crate::Algebra;
 use crate::exec::funnel::cps::chain::{FoldChain, SlotRef};
-use crate::ops::FoldOps;
 
 pub struct OnFinalize;
 
 #[derive(Clone, Copy, Default)]
 pub struct OnFinalizeSpec;
-// SAFETY: unit spec with no interior mutability.
-unsafe impl Send for OnFinalizeSpec {}
-unsafe impl Sync for OnFinalizeSpec {}
-
 impl AccumulateStrategy for OnFinalize {
     type Spec = OnFinalizeSpec;
 
-    fn deliver<N, H, R>(chain: &FoldChain<H, R>, slot: SlotRef, result: R, fold: &impl FoldOps<N, H, R>) -> Option<R> {
+    fn deliver<N, H, R>(
+        chain: &FoldChain<H, R>,
+        slot: SlotRef,
+        result: R,
+        fold: &impl Algebra<N, Heap = H, Out = R>,
+    ) -> Option<R> {
         chain.deliver_and_finalize(slot, result, fold)
     }
 
-    fn set_total<N, H, R>(chain: &FoldChain<H, R>, fold: &impl FoldOps<N, H, R>) -> Option<R> {
+    fn set_total<N, H, R>(chain: &FoldChain<H, R>, fold: &impl Algebra<N, Heap = H, Out = R>) -> Option<R> {
         chain.set_total_and_finalize(fold)
     }
 }

@@ -5,9 +5,7 @@
 //! Eliminates the `Box<Cont>` allocation on every single-child node.
 //!
 //! Unlike Arena, ContArena uses `take()` (move-out) instead of `get()`
-//! (shared reference). Every alloc'd slot is take()n exactly once during
-//! the fire_cont cascade. Drop frees the
-//! memory and drops no value.
+//! (shared reference). Every slot is taken once during the fire_cont cascade.
 
 use super::segmented_slab::SegmentedSlab;
 
@@ -17,8 +15,8 @@ pub struct ContIdx(pub usize);
 
 pub(crate) struct ContArena<T>(SegmentedSlab<T>);
 
-unsafe impl<T: Send> Send for ContArena<T> {}
-unsafe impl<T: Send + Sync> Sync for ContArena<T> {}
+// SAFETY: a value is moved in by one thread and out by one.
+unsafe impl<T: Send> Sync for ContArena<T> {}
 
 impl<T> ContArena<T> {
     pub fn new() -> Self {
@@ -30,7 +28,7 @@ impl<T> ContArena<T> {
         ContIdx(self.0.alloc(value))
     }
 
-    /// Take the value out of the slot (moved out, slot becomes uninit).
+    /// Take the value out of the slot (moved out).
     ///
     /// # Safety
     /// Must be called exactly once per allocated slot.

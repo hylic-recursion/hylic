@@ -19,5 +19,4 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 either = "1.15.0"
-derive_more = { version = "2.0.1", features = ["full"] }
 atomic-wait = "1"

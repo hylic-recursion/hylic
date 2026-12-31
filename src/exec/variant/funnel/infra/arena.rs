@@ -17,9 +17,6 @@ pub struct ArenaIdx(usize);
 
 pub(crate) struct Arena<T>(SegmentedSlab<T>);
 
-unsafe impl<T: Send> Send for Arena<T> {}
-unsafe impl<T: Send + Sync> Sync for Arena<T> {}
-
 impl<T> Arena<T> {
     pub fn new() -> Self {
         Arena(SegmentedSlab::new())
@@ -37,12 +34,6 @@ impl<T> Arena<T> {
     #[inline]
     pub unsafe fn get(&self, idx: ArenaIdx) -> &T {
         unsafe { self.0.get_ref(idx.0) }
-    }
-}
-
-impl<T> Drop for Arena<T> {
-    fn drop(&mut self) {
-        self.0.drop_allocated_values();
     }
 }
 

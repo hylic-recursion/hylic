@@ -19,8 +19,8 @@ pub use infra::steal_queue::StealQueue;
 pub use policy::{accumulate, queue, wake};
 pub use pool::Pool;
 
-use super::super::{Executor, ExecutorSpec};
-use crate::domain::Domain;
+use super::super::{Each, Executor};
+use crate::{Algebra, Coalgebra};
 use accumulate::AccumulateStrategy;
 use policy::FunnelPolicy;
 use queue::WorkStealing;
@@ -66,7 +66,7 @@ impl Spec<policy::Default> {
     pub fn default(n_workers: usize) -> Self {
         Spec {
             default_pool_size: n_workers,
-            queue: queue::per_worker::PerWorkerSpec { deque_capacity: 4096 },
+            queue: queue::per_worker::PerWorkerSpec,
             accumulate: accumulate::on_finalize::OnFinalizeSpec,
             wake: wake::every_push::EveryPushSpec,
         }
@@ -74,12 +74,6 @@ impl Spec<policy::Default> {
 }
 
 // ── Named presets (transformations of default) ────
-
-impl Spec<policy::GraphHeavy> {
-    pub fn for_graph_heavy(n_workers: usize) -> Self {
-        Spec::default(n_workers)
-    }
-}
 
 impl Spec<policy::PerWorkerArrival> {
     pub fn for_perworker_arrival(n_workers: usize) -> Self {
@@ -125,7 +119,7 @@ impl Spec<policy::StreamingWide> {
 impl Spec<policy::DeepNarrow> {
     pub fn for_deep_narrow(n_workers: usize) -> Self {
         Spec::default(n_workers)
-            .with_queue::<queue::PerWorker>(queue::per_worker::PerWorkerSpec { deque_capacity: 2048 })
+            .with_queue::<queue::PerWorker>(queue::per_worker::PerWorkerSpec)
             .with_wake::<wake::EveryK<2>>(wake::every_k::EveryKSpec)
     }
 }
@@ -146,56 +140,74 @@ impl<P: FunnelPolicy> Spec<P> {
     }
 }
 
-// ── Spec: lifecycle ─────────────────────────────────
+// ── Running ─────────────────────────────────────────
 
-impl<P: FunnelPolicy> ExecutorSpec for Spec<P> {
-    type Resource<'r> = &'r Pool<'r>;
-    type Session<'s> = Session<'s, P>;
-
-    fn attach(self, pool: <Self as ExecutorSpec>::Resource<'_>) -> Session<'_, P> {
+impl<P: FunnelPolicy> Spec<P> {
+    /// An executor on a pool that exists.
+    pub fn attach<'p>(self, pool: &Pool<'p>) -> Session<'p, P> {
         Session {
             pool_state: pool.state,
             spec: self,
         }
     }
 
-    fn with_session<R>(&self, f: impl for<'s> FnOnce(&Session<'s, P>) -> R) -> R {
-        Pool::with(self.default_pool_size, |pool| f(&(*self).attach(pool)))
+    /// An executor on a pool of its own, for as long as `f` runs.
+    pub fn session<T>(self, f: impl for<'p> FnOnce(&Session<'p, P>) -> T) -> T {
+        Pool::with(self.default_pool_size, |pool| f(&self.attach(pool)))
     }
 }
-
-// ── Spec: computation (routes through with_session) ─
-
-impl<N, R, D: Domain<N>, G, P: FunnelPolicy> Executor<N, R, D, G> for Spec<P>
-where
-    N: Clone + Send + 'static,
-    R: Send + 'static,
-    G: crate::ops::TreeOps<N> + Send + Sync + 'static,
-{
-    fn run<H: 'static>(&self, fold: &D::Fold<H, R>, graph: &G, root: &N) -> R {
-        self.with_session(|session| Executor::<N, R, D, G>::run(session, fold, graph, root))
-    }
-}
-
-// ── Session ─────────────────────────────────────────
 
 // ANCHOR: funnel_session
-pub struct Session<'s, P: FunnelPolicy = policy::Default> {
-    pool_state: &'s pool::PoolState,
+/// A `Spec` on a pool.
+///
+/// It refuses what cannot cross threads, in a closure or as a heap:
+///
+/// ```compile_fail,E0277
+/// # use hylic::prelude::*; use std::rc::Rc;
+/// let one = Rc::new(1);
+/// let h = hylo(treeish(|n: &u64| 0..*n), fold(move |_: &u64| *one, |h: &mut i32, r: i32| *h += r, |h| h));
+/// h.run(&funnel::Spec::default(2), 3);
+/// ```
+///
+/// ```compile_fail,E0277
+/// # use hylic::prelude::*; use std::rc::Rc;
+/// let h = hylo(treeish(|n: &u64| 0..*n), fold(|n: &u64| Rc::new(*n), |_: &mut Rc<u64>, _: u64| {}, |h: Rc<u64>| *h));
+/// h.run(&funnel::Spec::default(2), 3);
+/// ```
+pub struct Session<'p, P: FunnelPolicy = policy::Default> {
+    pool_state: &'p pool::PoolState,
     spec: Spec<P>,
 }
 // ANCHOR_END: funnel_session
 
-// ── Session: computation (direct dispatch) ──────────
-
-impl<N, R, D: Domain<N>, G, P: FunnelPolicy> Executor<N, R, D, G> for Session<'_, P>
+// ANCHOR: funnel_bounds
+impl<N, G, A, P> Executor<N, G, A> for Session<'_, P>
 where
-    N: Clone + Send + 'static,
-    R: Send + 'static,
-    G: crate::ops::TreeOps<N> + Send + Sync + 'static,
+    N: Send,
+    G: Coalgebra<N> + Sync,
+    A: Algebra<N> + Sync,
+    A::Heap: Send,
+    A::Out: Send,
+    P: FunnelPolicy,
 {
-    fn run<H: 'static>(&self, fold: &D::Fold<H, R>, graph: &G, root: &N) -> R {
-        dispatch::run_fold::<_, _, _, _, _, P>(fold, graph, root, self.pool_state, &self.spec)
+    fn forest(&self, graph: &G, algebra: &A, heap: A::Heap, roots: &mut Each<N>) -> A::Out {
+        dispatch::run_fold::<N, _, _, _, _, P>(algebra, graph, heap, roots, self.pool_state, &self.spec)
+    }
+}
+// ANCHOR_END: funnel_bounds
+
+/// A pool for this one run.
+impl<N, G, A, P> Executor<N, G, A> for Spec<P>
+where
+    N: Send,
+    G: Coalgebra<N> + Sync,
+    A: Algebra<N> + Sync,
+    A::Heap: Send,
+    A::Out: Send,
+    P: FunnelPolicy,
+{
+    fn forest(&self, graph: &G, algebra: &A, heap: A::Heap, roots: &mut Each<N>) -> A::Out {
+        self.session(|s| s.forest(graph, algebra, heap, roots))
     }
 }
 

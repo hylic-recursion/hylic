@@ -7,9 +7,8 @@
 //! `sweep` holds the cursor and, in its top bit, the gate.
 
 use super::super::pool::Backoff;
-use crate::ops::FoldOps;
+use crate::Algebra;
 use std::cell::UnsafeCell;
-use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicUsize, Ordering};
 
 pub const INITIAL_CAP: usize = 8;
@@ -17,14 +16,14 @@ pub const INITIAL_CAP: usize = 8;
 // ── SlotCell ─────────────────────────────────────────
 
 struct SlotCell<R> {
-    result: UnsafeCell<MaybeUninit<R>>,
+    result: UnsafeCell<Option<R>>,
     filled: AtomicBool,
 }
 
 impl<R> SlotCell<R> {
     const fn empty() -> Self {
         SlotCell {
-            result: UnsafeCell::new(MaybeUninit::uninit()),
+            result: UnsafeCell::new(None),
             filled: AtomicBool::new(false),
         }
     }
@@ -83,7 +82,7 @@ impl Drop for Unwinding<'_> {
 
 // ANCHOR: fold_chain_struct
 pub struct FoldChain<H, R> {
-    heap: UnsafeCell<H>,
+    heap: UnsafeCell<Option<H>>,
     first: SlotBuf<R>,
     appended: AtomicUsize,
     remaining: AtomicIsize,
@@ -92,13 +91,13 @@ pub struct FoldChain<H, R> {
 }
 // ANCHOR_END: fold_chain_struct
 
-unsafe impl<H, R: Send> Send for FoldChain<H, R> {}
-unsafe impl<H, R: Send> Sync for FoldChain<H, R> {}
+// SAFETY: the heap is the gate holder's, and a slot its writer's until filled.
+unsafe impl<H: Send, R: Send> Sync for FoldChain<H, R> {}
 
 impl<H, R> FoldChain<H, R> {
     pub fn new(heap: H) -> Self {
         FoldChain {
-            heap: UnsafeCell::new(heap),
+            heap: UnsafeCell::new(Some(heap)),
             first: SlotBuf::new(),
             appended: AtomicUsize::new(0),
             remaining: AtomicIsize::new(0),
@@ -130,13 +129,18 @@ impl<H, R> FoldChain<H, R> {
 
     /// Deliver a result, take a ticket, try to sweep.
     /// Returns Some(R) if this call finalized the chain.
-    pub fn deliver_and_sweep<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps<N, H, R>) -> Option<R> {
+    pub fn deliver_and_sweep<N>(
+        &self,
+        slot: SlotRef,
+        result: R,
+        fold: &impl Algebra<N, Heap = H, Out = R>,
+    ) -> Option<R> {
         let cell = self.slot_at(slot.0);
         // SAFETY: each slot is delivered exactly once (slots come from
         // append_slot + SlotRef, never cloned). The Release store on
         // `filled` publishes the write to whoever sweeps via Acquire.
         unsafe {
-            (*cell.result.get()).write(result);
+            *cell.result.get() = Some(result);
         }
         cell.filled.store(true, Ordering::Release);
 
@@ -164,7 +168,7 @@ impl<H, R> FoldChain<H, R> {
 
     /// Mark total known, take a ticket, try to sweep.
     /// Returns Some(R) if this call finalized the chain.
-    pub fn set_total_and_sweep<N>(&self, fold: &impl FoldOps<N, H, R>) -> Option<R> {
+    pub fn set_total_and_sweep<N>(&self, fold: &impl Algebra<N, Heap = H, Out = R>) -> Option<R> {
         let am_finalizer = self.total_ticket();
 
         if let Some(r) = self.try_sweep(fold) {
@@ -190,22 +194,27 @@ impl<H, R> FoldChain<H, R> {
     // ── OnFinalize mode: store + ticket only, bulk sweep by last event ──
 
     /// Deliver a result. If last event: bulk-sweep all, finalize, return Some.
-    pub fn deliver_and_finalize<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps<N, H, R>) -> Option<R> {
+    pub fn deliver_and_finalize<N>(
+        &self,
+        slot: SlotRef,
+        result: R,
+        fold: &impl Algebra<N, Heap = H, Out = R>,
+    ) -> Option<R> {
         let cell = self.slot_at(slot.0);
         // SAFETY: each slot is delivered exactly once.
         unsafe {
-            (*cell.result.get()).write(result);
+            *cell.result.get() = Some(result);
         }
 
         self.deliver_ticket().then(|| self.bulk_finalize(fold))
     }
 
     /// Mark total known. If all deliveries done: bulk finalize.
-    pub fn set_total_and_finalize<N>(&self, fold: &impl FoldOps<N, H, R>) -> Option<R> {
+    pub fn set_total_and_finalize<N>(&self, fold: &impl Algebra<N, Heap = H, Out = R>) -> Option<R> {
         self.total_ticket().then(|| self.bulk_finalize(fold))
     }
 
-    fn bulk_finalize<N>(&self, fold: &impl FoldOps<N, H, R>) -> R {
+    fn bulk_finalize<N>(&self, fold: &impl Algebra<N, Heap = H, Out = R>) -> R {
         self.done.store(true, Ordering::Relaxed);
         // SAFETY: bulk_finalize runs exactly once — chosen by the
         // ticket system as the "last event" thread. No other code
@@ -214,12 +223,10 @@ impl<H, R> FoldChain<H, R> {
         let heap = unsafe { &mut *self.heap.get() };
         for pos in 0..self.appended.load(Ordering::Relaxed) {
             // SAFETY: written before its ticket, and read once.
-            let result = unsafe { (*self.slot_at(pos).result.get()).assume_init_read() };
-            fold.accumulate(heap, &result);
+            let result = unsafe { (*self.slot_at(pos).result.get()).take() }.expect("swept once");
+            fold.accumulate(heap.as_mut().expect("not finalized"), result);
         }
-        // SAFETY: bulk_finalize holds exclusive access to the heap
-        // via the single-finalizer ticket guarantee.
-        fold.finalize(unsafe { &*self.heap.get() })
+        fold.finalize(heap.take().expect("finalized once"))
     }
 
     // ── OnArrival mode: fused sweep (cursor + gate in one word) ──
@@ -227,7 +234,7 @@ impl<H, R> FoldChain<H, R> {
     /// Try to sweep contiguous filled slots from cursor.
     /// CAS on `sweep` acquires the gate and reads cursor atomically.
     /// Store on `sweep` advances cursor and releases gate in one write.
-    fn try_sweep<N>(&self, fold: &impl FoldOps<N, H, R>) -> Option<R> {
+    fn try_sweep<N>(&self, fold: &impl Algebra<N, Heap = H, Out = R>) -> Option<R> {
         let s = self.sweep.load(Ordering::Relaxed);
         if s & SWEEPING != 0 {
             return None;
@@ -262,15 +269,14 @@ impl<H, R> FoldChain<H, R> {
             // Release, so the slot is fully initialized. The sweep
             // cursor is monotonic — each position is consumed exactly
             // once across all try_sweep invocations.
-            let result = unsafe { (*self.slot_at(pos).result.get()).assume_init_read() };
-            fold.accumulate(heap, &result);
+            let result = unsafe { (*self.slot_at(pos).result.get()).take() }.expect("swept once");
+            fold.accumulate(heap.as_mut().expect("not finalized"), result);
             pos += 1;
         }
 
         if complete {
             self.done.store(true, Ordering::Release);
-            // SAFETY: still holding the SWEEPING gate; exclusive heap access.
-            let result = fold.finalize(unsafe { &*self.heap.get() });
+            let result = fold.finalize(heap.take().expect("finalized once"));
             self.sweep.store(pos, Ordering::Release);
             return Some(result);
         }
@@ -370,15 +376,17 @@ mod tests {
     use super::*;
 
     struct SumFold;
-    impl FoldOps<(), i32, i32> for SumFold {
+    impl Algebra<()> for SumFold {
+        type Heap = i32;
+        type Out = i32;
         fn init(&self, _: &()) -> i32 {
             0
         }
-        fn accumulate(&self, h: &mut i32, r: &i32) {
+        fn accumulate(&self, h: &mut i32, r: i32) {
             *h += r;
         }
-        fn finalize(&self, h: &i32) -> i32 {
-            *h
+        fn finalize(&self, h: i32) -> i32 {
+            h
         }
     }
 

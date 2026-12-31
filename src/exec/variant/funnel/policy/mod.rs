@@ -47,13 +47,7 @@ impl<Q: WorkStealing, A: AccumulateStrategy, W: WakeStrategy> FunnelPolicy for P
 // the workload shape they're tuned for.
 
 /// PerWorker + OnFinalize + EveryPush. The robust all-rounder.
-pub type Robust = Policy;
-
-/// The default policy. Alias for Robust.
-pub type Default = Robust;
-
-/// Same axes as Default. Distinguished by Spec configuration (larger arenas).
-pub type GraphHeavy = Robust;
+pub type Default = Policy;
 
 /// Shared + OnArrival + EveryPush. Wide trees (bf=20+).
 pub type WideLight = Policy<queue::Shared, accumulate::OnArrival>;
