@@ -5,7 +5,18 @@ All notable changes to `hylic` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — Seed pipeline unification
+## [0.8.2] — 2026-12-31
+
+### Fixed
+
+- Use-after-free in the funnel executor when a worker enters a fold as it
+  ends (#1, #2).
+- Use-after-free, or a false panic, when a worker takes long.
+- `OnFinalize` could miss children under weak memory ordering.
+- Pools of 64 workers and more shared no work, and panicked in debug builds.
+- A panic in a fold ends the run with that panic.
+
+## [0.8.1] — 2026-08-17 — Seed pipeline unification
 
 ### Changed (breaking)
 
