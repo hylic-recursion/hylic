@@ -2,51 +2,28 @@
 
 A per-node accumulator must let many threads `deliver` results from
 completing children concurrently, while exactly one thread runs the
-`accumulate` body and `finalize`. The shipped design uses a fused
-`AtomicU32` (cursor + sweep gate) plus an `AtomicU64`-packed ticket
-counter — no per-slot lock, no separate sweeping flag, no separate
+`accumulate` body and `finalize`. The shipped design uses one word for
+the cursor and the sweep gate, plus one countdown for the tickets — no per-slot lock, no separate sweeping flag, no separate
 cursor store.
 
 ## Minified problem
 
 ```rust
-// hylic/src/exec/variant/funnel/cps/chain.rs:80
 pub struct FoldChain<H, R> {
-    heap:     UnsafeCell<H>,
-    first:    SlotBuf<R>,
-    appended: AtomicU32,
-    state:    AtomicU64,    // low32: events_done, high32: total (0=unknown)
-    sweep:    AtomicU32,    // bit31: sweeping gate, bits 0-30: cursor position
-    done:     AtomicBool,   // finalized
+    heap:      UnsafeCell<H>,
+    first:     SlotBuf<R>,
+    appended:  AtomicUsize,
+    remaining: AtomicIsize,  // total - deliveries; negative until the total is set
+    sweep:     AtomicUsize,  // top bit: gate, rest: cursor
+    done:      AtomicBool,
 }
-
-// chain.rs:72  packing helpers
-fn pack_total(total: u32) -> u64 { (total as u64) << 32 }
-fn unpack(state: u64) -> (u32, u32) { (state as u32, (state >> 32) as u32) }
-
-// chain.rs:77  gate flag
-const SWEEPING: u32 = 1 << 31;
 ```
-
-Two atomics carry all the synchronisation:
-
-- `state: AtomicU64` packs `events_done` (low 32) and `total` (high
-  32). Each event `fetch_add`s its contribution and reads both
-  fields atomically.
-- `sweep: AtomicU32` packs the cursor (bits 0–30) and the SWEEPING
-  gate (bit 31). One CAS sets the gate and reads the cursor atomically;
-  one store advances the cursor and releases the gate atomically.
 
 ## The ticket protocol
 
-Three event types contribute to the ticket:
-
-- A child's `deliver_and_*` call: `fetch_add(1, AcqRel)` — increments
-  `events_done` by 1.
-- The parent's `set_total_and_*` call: `fetch_add(pack_total(total),
-  AcqRel)` — writes `total` into the high half.
-- Both: each looks at its own `prev` to decide whether it was the
-  *last* event.
+- `deliver_and_*` subtracts 1 from `remaining`.
+- `set_total_and_*` adds the total.
+- The event that brings it to 0 is the last one. Both are `AcqRel`.
 
 ```rust
 // chain.rs:116  deliver_and_sweep
@@ -55,9 +32,7 @@ pub fn deliver_and_sweep<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps
     unsafe { (*cell.result.get()).write(result); }
     cell.filled.store(true, Ordering::Release);
 
-    let prev = self.state.fetch_add(1, Ordering::AcqRel);
-    let (done_before, total) = unpack(prev);
-    let am_finalizer = total > 0 && done_before + 1 >= total;
+    let am_finalizer = self.deliver_ticket();
 
     if let Some(r) = self.try_sweep(fold) { return Some(r); }
     // ... finalizer wait loop on done ...
@@ -88,7 +63,8 @@ fn try_sweep<N>(&self, fold: &impl FoldOps<N, H, R>) -> Option<R> {
 
     let heap = unsafe { &mut *self.heap.get() };
     let mut pos = s; // s is the cursor (SWEEPING bit was 0)
-    let appended = self.appended.load(Ordering::Relaxed);
+    let complete = self.remaining.load(Ordering::Acquire) == 0;
+    let appended = self.appended.load(Ordering::Acquire);
 
     while pos < appended {
         if !self.slot_at(pos).filled.load(Ordering::Acquire) { break; }
@@ -97,8 +73,7 @@ fn try_sweep<N>(&self, fold: &impl FoldOps<N, H, R>) -> Option<R> {
         pos += 1;
     }
 
-    let (_, total) = unpack(self.state.load(Ordering::Relaxed));
-    if total > 0 && pos >= total {
+    if complete {
         self.done.store(true, Ordering::Release);
         let result = fold.finalize(unsafe { &*self.heap.get() });
         self.sweep.store(pos, Ordering::Release);
@@ -122,7 +97,7 @@ Algorithm:
    (per-slot `Acquire` synchronises with the writer's `Release` at
    `cell.filled.store(true, Release)`).
 5. Each accumulated slot calls `fold.accumulate(heap, &result)`.
-6. If `total_known && cursor >= total`: `done.store(true, Release)`,
+6. If `remaining` was 0: `done.store(true, Release)`,
    `fold.finalize(&heap)`, store the new cursor (releasing the
    gate), return `Some(R)`.
 7. Else: store cursor (releasing the gate), return `None`.
@@ -145,12 +120,7 @@ that sees `am_finalizer == true` does the bulk sweep:
 pub fn deliver_and_finalize<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps<N, H, R>) -> Option<R> {
     let cell = self.slot_at(slot.0);
     unsafe { (*cell.result.get()).write(result); }
-    let prev = self.state.fetch_add(1, Ordering::AcqRel);
-    let (done_before, total) = unpack(prev);
-    if total > 0 && done_before + 1 >= total {
-        return Some(self.bulk_finalize(total, fold));
-    }
-    None
+    self.deliver_ticket().then(|| self.bulk_finalize(fold))
 }
 ```
 
@@ -271,6 +241,6 @@ in O(thread count) iterations.
 - `hylic-docs/book/src/funnel/cps_walk.md` — DFS spine and the
   reply protocol.
 - `hylic-docs/book/src/funnel/ticket_system.md` — the
-  packed-state ticket explained for users.
+  ticket explained for users.
 - `hylic-docs/book/src/funnel/infrastructure.md` — `SlotBuf`, arenas,
   eventcount.
