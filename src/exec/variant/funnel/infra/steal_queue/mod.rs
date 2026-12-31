@@ -10,12 +10,12 @@
 #![allow(missing_docs)] // module-level: public items are per-domain/per-policy mirrors of documented primitives
 
 use std::sync::atomic::{AtomicU64, Ordering, fence};
-mod segment;
 mod slot;
-use segment::SegmentTable;
+use super::segments::Segments;
+use slot::Slot;
 
 pub struct StealQueue<T> {
-    segments: SegmentTable<T>,
+    slots: Segments<Slot<T>>,
     bottom: CachePad<AtomicU64>,
     top: CachePad<AtomicU64>,
 }
@@ -29,7 +29,7 @@ impl<T> Default for StealQueue<T> {
 impl<T> StealQueue<T> {
     pub fn new() -> Self {
         StealQueue {
-            segments: SegmentTable::new(),
+            slots: Segments::new(Slot::new),
             bottom: CachePad(AtomicU64::new(0)),
             top: CachePad(AtomicU64::new(0)),
         }
@@ -38,7 +38,7 @@ impl<T> StealQueue<T> {
     /// Push an item. Returns the position (for reclaim).
     pub fn push(&self, item: T) -> u64 {
         let pos = self.bottom.0.fetch_add(1, Ordering::Relaxed);
-        let s = self.segments.get_slot(pos);
+        let s = self.slots.slot(pos as usize);
         // SAFETY: `pos` was just claimed via fetch_add on bottom, so
         // we own this slot exclusively; it is still EMPTY.
         unsafe {
@@ -58,7 +58,7 @@ impl<T> StealQueue<T> {
                 return None;
             }
 
-            let s = self.segments.get_slot(t);
+            let s = self.slots.slot(t as usize);
             let state = s.state();
 
             match state {
@@ -115,7 +115,7 @@ impl<T> StealQueue<T> {
     /// Returns false if a worker already stole it.
     #[allow(dead_code)]
     pub fn try_reclaim(&self, pos: u64) -> bool {
-        self.segments.get_slot(pos).try_reclaim()
+        self.slots.slot(pos as usize).try_reclaim()
     }
 
     #[allow(dead_code)]

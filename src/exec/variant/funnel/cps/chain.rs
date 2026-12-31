@@ -1,20 +1,16 @@
-//! FoldChain: per-node fold accumulator with packed-ticket streaming sweep.
+//! FoldChain: per-node fold accumulator with a ticket and a streaming sweep.
 //!
-//! Ticket system: `state: AtomicU64` packs events_done (low 32) and total
-//! (high 32). Each event's fetch_add atomically reads both and writes its
-//! contribution. Exactly one event sees the complete state — the finalizer.
-//! Tickets are AcqRel: the finalizer sees what came before every other ticket.
+//! `remaining` is the total minus the deliveries. It is negative until the
+//! total is set, and the event that brings it to 0 finalizes. Tickets are
+//! AcqRel: the finalizer sees what came before every other ticket.
 //!
-//! Streaming sweep: `sweep: AtomicU32` fuses cursor (bits 0-30) and sweep
-//! gate (bit 31) into one word. CAS sets the gate and reads cursor
-//! atomically. Store advances cursor and releases gate in one write.
-//! No separate sweeping flag, no separate cursor store.
+//! `sweep` holds the cursor and, in its top bit, the gate.
 
 use super::super::pool::Backoff;
 use crate::ops::FoldOps;
 use std::cell::UnsafeCell;
 use std::mem::MaybeUninit;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicUsize, Ordering};
 
 pub const INITIAL_CAP: usize = 8;
 
@@ -70,21 +66,9 @@ impl<R> OverflowBuf<R> {
 // ── SlotRef ──────────────────────────────────────────
 
 #[derive(Clone, Copy)]
-pub struct SlotRef(pub(crate) u32);
-unsafe impl Send for SlotRef {}
-unsafe impl Sync for SlotRef {}
+pub struct SlotRef(pub(crate) usize);
 
-// ANCHOR: state_packing
-fn pack_total(total: u32) -> u64 {
-    (total as u64) << 32
-}
-fn unpack(state: u64) -> (u32, u32) {
-    (state as u32, (state >> 32) as u32)
-}
-// ANCHOR_END: state_packing
-
-/// Bit 31 of `sweep`: gate flag. Set = someone is sweeping the heap.
-const SWEEPING: u32 = 1 << 31;
+const SWEEPING: usize = 1 << (usize::BITS - 1);
 
 /// Marks the chain done when a sweep unwinds.
 struct Unwinding<'a>(&'a AtomicBool);
@@ -101,9 +85,9 @@ impl Drop for Unwinding<'_> {
 pub struct FoldChain<H, R> {
     heap: UnsafeCell<H>,
     first: SlotBuf<R>,
-    appended: AtomicU32,
-    state: AtomicU64, // low32: events_done, high32: total (0=unknown)
-    sweep: AtomicU32, // bit31: sweeping gate, bits 0-30: cursor position
+    appended: AtomicUsize,
+    remaining: AtomicIsize,
+    sweep: AtomicUsize,
     done: AtomicBool, // finalized
 }
 // ANCHOR_END: fold_chain_struct
@@ -116,24 +100,36 @@ impl<H, R> FoldChain<H, R> {
         FoldChain {
             heap: UnsafeCell::new(heap),
             first: SlotBuf::new(),
-            appended: AtomicU32::new(0),
-            state: AtomicU64::new(0),
-            sweep: AtomicU32::new(0),
+            appended: AtomicUsize::new(0),
+            remaining: AtomicIsize::new(0),
+            sweep: AtomicUsize::new(0),
             done: AtomicBool::new(false),
         }
     }
 
+    /// Called by one thread, the one that visits the node.
     pub fn append_slot(&self) -> SlotRef {
-        let index = self.appended.fetch_add(1, Ordering::Relaxed);
-        if (index as usize) >= INITIAL_CAP {
-            self.ensure_overflow(index as usize);
+        let index = self.appended.load(Ordering::Relaxed);
+        if index >= INITIAL_CAP {
+            self.ensure_overflow(index);
         }
+        self.appended.store(index + 1, Ordering::Release);
         SlotRef(index)
     }
 
+    // ANCHOR: tickets
+    fn deliver_ticket(&self) -> bool {
+        self.remaining.fetch_sub(1, Ordering::AcqRel) == 1
+    }
+
+    fn total_ticket(&self) -> bool {
+        let total = self.appended.load(Ordering::Relaxed) as isize;
+        self.remaining.fetch_add(total, Ordering::AcqRel) == -total
+    }
+    // ANCHOR_END: tickets
+
     /// Deliver a result, take a ticket, try to sweep.
     /// Returns Some(R) if this call finalized the chain.
-    // ANCHOR: deliver_ticket
     pub fn deliver_and_sweep<N>(&self, slot: SlotRef, result: R, fold: &impl FoldOps<N, H, R>) -> Option<R> {
         let cell = self.slot_at(slot.0);
         // SAFETY: each slot is delivered exactly once (slots come from
@@ -144,10 +140,7 @@ impl<H, R> FoldChain<H, R> {
         }
         cell.filled.store(true, Ordering::Release);
 
-        let prev = self.state.fetch_add(1, Ordering::AcqRel);
-        let (done_before, total) = unpack(prev);
-        let am_finalizer = total > 0 && done_before + 1 >= total;
-        // ANCHOR_END: deliver_ticket
+        let am_finalizer = self.deliver_ticket();
 
         if let Some(r) = self.try_sweep(fold) {
             return Some(r);
@@ -172,11 +165,7 @@ impl<H, R> FoldChain<H, R> {
     /// Mark total known, take a ticket, try to sweep.
     /// Returns Some(R) if this call finalized the chain.
     pub fn set_total_and_sweep<N>(&self, fold: &impl FoldOps<N, H, R>) -> Option<R> {
-        let total = self.appended.load(Ordering::Relaxed);
-
-        let prev = self.state.fetch_add(pack_total(total), Ordering::AcqRel);
-        let (done_before, _) = unpack(prev);
-        let am_finalizer = done_before >= total;
+        let am_finalizer = self.total_ticket();
 
         if let Some(r) = self.try_sweep(fold) {
             return Some(r);
@@ -208,33 +197,22 @@ impl<H, R> FoldChain<H, R> {
             (*cell.result.get()).write(result);
         }
 
-        let prev = self.state.fetch_add(1, Ordering::AcqRel);
-        let (done_before, total) = unpack(prev);
-        if total > 0 && done_before + 1 >= total {
-            return Some(self.bulk_finalize(total, fold));
-        }
-        None
+        self.deliver_ticket().then(|| self.bulk_finalize(fold))
     }
 
     /// Mark total known. If all deliveries done: bulk finalize.
     pub fn set_total_and_finalize<N>(&self, fold: &impl FoldOps<N, H, R>) -> Option<R> {
-        let total = self.appended.load(Ordering::Relaxed);
-        let prev = self.state.fetch_add(pack_total(total), Ordering::AcqRel);
-        let (done_before, _) = unpack(prev);
-        if done_before >= total {
-            return Some(self.bulk_finalize(total, fold));
-        }
-        None
+        self.total_ticket().then(|| self.bulk_finalize(fold))
     }
 
-    fn bulk_finalize<N>(&self, total: u32, fold: &impl FoldOps<N, H, R>) -> R {
+    fn bulk_finalize<N>(&self, fold: &impl FoldOps<N, H, R>) -> R {
         self.done.store(true, Ordering::Relaxed);
         // SAFETY: bulk_finalize runs exactly once — chosen by the
         // ticket system as the "last event" thread. No other code
         // touches the heap concurrently (OnFinalize mode does not
         // sweep incrementally).
         let heap = unsafe { &mut *self.heap.get() };
-        for pos in 0..total {
+        for pos in 0..self.appended.load(Ordering::Relaxed) {
             // SAFETY: written before its ticket, and read once.
             let result = unsafe { (*self.slot_at(pos).result.get()).assume_init_read() };
             fold.accumulate(heap, &result);
@@ -244,7 +222,7 @@ impl<H, R> FoldChain<H, R> {
         fold.finalize(unsafe { &*self.heap.get() })
     }
 
-    // ── OnArrival mode: fused sweep (cursor + gate in one AtomicU32) ──
+    // ── OnArrival mode: fused sweep (cursor + gate in one word) ──
 
     /// Try to sweep contiguous filled slots from cursor.
     /// CAS on `sweep` acquires the gate and reads cursor atomically.
@@ -273,7 +251,8 @@ impl<H, R> FoldChain<H, R> {
         let heap = unsafe { &mut *self.heap.get() };
         let _open = Unwinding(&self.done);
         let mut pos = s; // s is the cursor (SWEEPING bit was 0)
-        let appended = self.appended.load(Ordering::Relaxed);
+        let complete = self.remaining.load(Ordering::Acquire) == 0;
+        let appended = self.appended.load(Ordering::Acquire);
 
         while pos < appended {
             if !self.slot_at(pos).filled.load(Ordering::Acquire) {
@@ -288,9 +267,7 @@ impl<H, R> FoldChain<H, R> {
             pos += 1;
         }
 
-        // Check completion: cursor reached total?
-        let (_, total) = unpack(self.state.load(Ordering::Relaxed));
-        if total > 0 && pos >= total {
+        if complete {
             self.done.store(true, Ordering::Release);
             // SAFETY: still holding the SWEEPING gate; exclusive heap access.
             let result = fold.finalize(unsafe { &*self.heap.get() });
@@ -307,12 +284,11 @@ impl<H, R> FoldChain<H, R> {
         self.done.load(Ordering::Relaxed)
     }
 
-    fn slot_at(&self, index: u32) -> &SlotCell<R> {
-        let idx = index as usize;
-        if idx < INITIAL_CAP {
-            return &self.first.slots[idx];
+    fn slot_at(&self, index: usize) -> &SlotCell<R> {
+        if index < INITIAL_CAP {
+            return &self.first.slots[index];
         }
-        let mut remaining = idx - INITIAL_CAP;
+        let mut remaining = index - INITIAL_CAP;
         let mut ptr = self.first.next.load(Ordering::Acquire);
         loop {
             assert!(!ptr.is_null(), "slot_at: index {} beyond allocated buffers", index);
@@ -460,7 +436,7 @@ mod tests {
     #[test]
     fn overflow() {
         let c = FoldChain::new(0i32);
-        let slots: Vec<SlotRef> = (0..20u32).map(|_| c.append_slot()).collect();
+        let slots: Vec<SlotRef> = (0..20).map(|_| c.append_slot()).collect();
         c.set_total_and_sweep(&SumFold);
         let mut last = None;
         for (i, s) in slots.iter().enumerate() {
@@ -495,21 +471,31 @@ mod tests {
         }
     }
 
-    /// Fails under Miri with weaker tickets.
+    /// Fails under Miri with weaker orderings.
     #[test]
     fn finalizer_sees_every_append() {
-        const CHILDREN: u32 = 10;
+        late_appends(FoldChain::deliver_and_finalize, FoldChain::set_total_and_finalize);
+        late_appends(FoldChain::deliver_and_sweep, FoldChain::set_total_and_sweep);
+    }
+
+    type Chain = FoldChain<i32, i32>;
+
+    fn late_appends(
+        deliver: fn(&Chain, SlotRef, i32, &SumFold) -> Option<i32>,
+        set_total: fn(&Chain, &SumFold) -> Option<i32>,
+    ) {
+        const CHILDREN: usize = 10;
         let chain = FoldChain::new(0i32);
-        let appended = std::array::from_fn::<_, { CHILDREN as usize }, _>(|_| AtomicBool::new(false));
+        let appended = std::array::from_fn::<_, CHILDREN, _>(|_| AtomicBool::new(false));
         let results: Vec<i32> = std::thread::scope(|s| {
             let deliveries: Vec<_> = (0..CHILDREN)
                 .map(|i| {
                     let (chain, appended) = (&chain, &appended);
                     s.spawn(move || {
-                        while !appended[i as usize].load(Ordering::Acquire) {
+                        while !appended[i].load(Ordering::Acquire) {
                             std::thread::yield_now();
                         }
-                        chain.deliver_and_finalize(SlotRef(i), 1, &SumFold)
+                        deliver(chain, SlotRef(i), 1, &SumFold)
                     })
                 })
                 .collect();
@@ -517,7 +503,7 @@ mod tests {
                 chain.append_slot();
                 flag.store(true, Ordering::Release);
             }
-            let from_total = chain.set_total_and_finalize(&SumFold);
+            let from_total = set_total(&chain, &SumFold);
             let delivered = deliveries.into_iter().map(|d| d.join().unwrap());
             delivered.chain([from_total]).flatten().collect()
         });

@@ -1,4 +1,4 @@
-//! CPS walk: defunctionalized tasks, packed-ticket streaming sweep.
+//! CPS walk: defunctionalized tasks, streaming sweep.
 //!
 //! walk_cps is void — delivers results through defunctionalized continuations.
 //! fire_cont uses P::Accumulate for compile-time dispatch.
@@ -127,7 +127,7 @@ pub(crate) fn walk_cps<N, H, R, F, G, P: FunnelPolicy>(
         let cont_arena = ctx.cont_arena();
         let heap = fold.init(&node);
 
-        let mut child_count = 0u32;
+        let mut child_count = 0usize;
         let mut first_child: Option<N> = None;
         let mut chain_idx: Option<super::super::infra::arena::ArenaIdx> = None;
         let mut heap_opt = Some(heap);

@@ -15,6 +15,7 @@ pub struct PerWorker;
 
 #[derive(Clone, Copy)]
 pub struct PerWorkerSpec {
+    /// No effect: the deques have no capacity.
     pub deque_capacity: usize,
 }
 
@@ -51,16 +52,11 @@ impl WorkStealing for PerWorker {
     type Handle<'a, N: Send + 'static, H: 'static, R: Send + 'static> = PerWorkerHandle<'a, N, H, R>;
 
     fn create_store<N: Send + 'static, H: 'static, R: Send + 'static>(
-        spec: &Self::Spec,
+        _spec: &Self::Spec,
         n_workers: usize,
     ) -> Self::Store<N, H, R> {
-        let cap = if spec.deque_capacity == 0 {
-            4096
-        } else {
-            spec.deque_capacity
-        };
         PerWorkerStore {
-            deques: (0..n_workers + 1).map(|_| WorkerDeque::new(cap)).collect(),
+            deques: (0..n_workers + 1).map(|_| WorkerDeque::new()).collect(),
             work_available: (0..=n_workers / 64).map(|_| AtomicU64::new(0)).collect(),
         }
     }
@@ -87,13 +83,9 @@ impl WorkStealing for PerWorker {
 // ANCHOR: per_worker_task_ops
 impl<N: Send + 'static, H: 'static, R: Send + 'static> TaskOps<N, H, R> for PerWorkerHandle<'_, N, H, R> {
     fn push(&self, task: FunnelTask<N, H, R>) -> Option<FunnelTask<N, H, R>> {
-        match self.my_deque.push(task) {
-            Ok(()) => {
-                self.work_available[self.my_idx / 64].fetch_or(1 << (self.my_idx % 64), Ordering::Relaxed);
-                None
-            }
-            Err(task) => Some(task),
-        }
+        self.my_deque.push(task);
+        self.work_available[self.my_idx / 64].fetch_or(1 << (self.my_idx % 64), Ordering::Relaxed);
+        None
     }
 
     fn try_acquire(&self) -> Option<FunnelTask<N, H, R>> {

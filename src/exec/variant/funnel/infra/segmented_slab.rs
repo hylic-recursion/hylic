@@ -1,207 +1,60 @@
-//! `SegmentedSlab<T>`: generic growable bump allocator with stable references.
-//!
-//! Lazily-allocated fixed-size segments. Segments are heap-allocated on
-//! first access via AtomicPtr CAS — one thread installs, losers free
-//! their allocation. Once a segment exists its address never changes,
-//! so references into a segment are stable across concurrent alloc()
-//! calls. This is the key invariant that makes it safe under the
-//! walk_cps recursion pattern where alloc() and get_ref() interleave
-//! with live references.
-//!
-//! Zero-cost wrapper target: `Arena<T>` and `ContArena<T>` are thin
-//! newtypes over `SegmentedSlab<T>` differing only in which operations
-//! they expose and their Drop behavior.
+//! `SegmentedSlab<T>`: a concurrent bump allocator whose values never move.
 
 use std::cell::UnsafeCell;
 use std::mem::MaybeUninit;
-use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Slots per segment. Power of 2 for shift+mask decomposition.
-const SEGMENT_BITS: u32 = 6;
-const SEGMENT_SIZE: usize = 1 << SEGMENT_BITS; // 64
-const SEGMENT_MASK: usize = SEGMENT_SIZE - 1; // 0x3F
-
-/// Maximum number of segments. Total capacity: 64 × 4096 = 262,144.
-const MAX_SEGMENTS: usize = 4096;
-
-// ── Segment ─────────────────────────────────────────
-
-struct Segment<T> {
-    slots: Box<[UnsafeCell<MaybeUninit<T>>]>,
-}
-
-impl<T> Segment<T> {
-    fn new() -> Self {
-        let slots: Vec<UnsafeCell<MaybeUninit<T>>> = (0..SEGMENT_SIZE)
-            .map(|_| UnsafeCell::new(MaybeUninit::uninit()))
-            .collect();
-        Segment {
-            slots: slots.into_boxed_slice(),
-        }
-    }
-
-    #[inline(always)]
-    fn slot(&self, offset: usize) -> &UnsafeCell<MaybeUninit<T>> {
-        &self.slots[offset]
-    }
-}
-
-// ── Index decomposition ─────────────────────────────
-
-#[inline(always)]
-fn segment_of(idx: u32) -> usize {
-    (idx >> SEGMENT_BITS) as usize
-}
-
-#[inline(always)]
-fn offset_of(idx: u32) -> usize {
-    (idx as usize) & SEGMENT_MASK
-}
-
-// ── SegmentedSlab ───────────────────────────────────
+use super::segments::Segments;
 
 pub(crate) struct SegmentedSlab<T> {
-    segments: Box<[AtomicPtr<Segment<T>>]>,
-    next: AtomicU32,
+    slots: Segments<UnsafeCell<MaybeUninit<T>>>,
+    next: AtomicUsize,
 }
 
-// SAFETY: Each AtomicPtr either points to a heap-allocated Segment
-// (owned by the slab, freed on drop) or is null. UnsafeCell<MaybeUninit<T>>
-// slots follow the same safety model as Arena — alloc writes before
-// returning the index, get_ref/take are called only on allocated slots.
-unsafe impl<T: Send> Send for SegmentedSlab<T> {}
+// SAFETY: a slot is written once, by the thread that claimed its index.
 unsafe impl<T: Send + Sync> Sync for SegmentedSlab<T> {}
 
 impl<T> SegmentedSlab<T> {
     pub fn new() -> Self {
-        let segments: Vec<AtomicPtr<Segment<T>>> = (0..MAX_SEGMENTS)
-            .map(|_| AtomicPtr::new(std::ptr::null_mut()))
-            .collect();
         SegmentedSlab {
-            segments: segments.into_boxed_slice(),
-            next: AtomicU32::new(0),
+            slots: Segments::new(|| UnsafeCell::new(MaybeUninit::uninit())),
+            next: AtomicUsize::new(0),
         }
     }
 
-    /// Bump-allocate a value, returning its linear index.
-    /// Lazily allocates the target segment if needed.
     #[inline]
-    pub fn alloc(&self, value: T) -> u32 {
+    pub fn alloc(&self, value: T) -> usize {
         let idx = self.next.fetch_add(1, Ordering::Relaxed);
-        let seg_idx = segment_of(idx);
-        debug_assert!(seg_idx < MAX_SEGMENTS, "segmented slab exhausted: {} elements", idx);
-        let segment = self.ensure_segment(seg_idx);
-        // SAFETY: idx was just claimed via fetch_add, so this slot
-        // is exclusively ours to initialize. No other writer sees it
-        // until we return idx.
+        // SAFETY: idx was just claimed, so the slot is ours.
         unsafe {
-            (*segment.slot(offset_of(idx)).get()).write(value);
+            (*self.slots.slot(idx).get()).write(value);
         }
         idx
     }
 
-    /// Get a shared reference to the value at `idx`.
-    ///
     /// # Safety
-    /// The slot must have been previously allocated via `alloc`.
+    /// `idx` came from `alloc` on this slab.
     #[inline]
-    pub unsafe fn get_ref(&self, idx: u32) -> &T {
-        let ptr = self.segments[segment_of(idx)].load(Ordering::Acquire);
-        debug_assert!(!ptr.is_null());
-        // SAFETY: caller asserts idx is allocated, so the segment pointer
-        // is non-null and the slot is initialized. Segment pointers never
-        // change once installed, so &*ptr outlives this borrow.
-        unsafe { (*(*ptr).slot(offset_of(idx)).get()).assume_init_ref() }
+    pub unsafe fn get_ref(&self, idx: usize) -> &T {
+        // SAFETY: forwarded from fn contract.
+        unsafe { (*self.slots.slot(idx).get()).assume_init_ref() }
     }
 
-    /// Move the value out of the slot (slot becomes uninit).
-    ///
     /// # Safety
-    /// Must be called exactly once per allocated slot.
+    /// `idx` came from `alloc` on this slab, and is taken once.
     #[inline]
-    pub unsafe fn take(&self, idx: u32) -> T {
-        let ptr = self.segments[segment_of(idx)].load(Ordering::Acquire);
-        debug_assert!(!ptr.is_null());
-        // SAFETY: caller asserts idx is allocated and take is called
-        // exactly once, so the slot is initialized and no aliasing read
-        // happens after this move.
-        unsafe { (*(*ptr).slot(offset_of(idx)).get()).assume_init_read() }
+    pub unsafe fn take(&self, idx: usize) -> T {
+        // SAFETY: forwarded from fn contract.
+        unsafe { (*self.slots.slot(idx).get()).assume_init_read() }
     }
 
-    /// Drop all values in allocated slots.
-    /// Called by Arena's Drop (where values are never moved out).
-    ///
-    /// # Safety
-    /// Must only be called during drop (exclusive access, &mut self).
-    /// All slots 0..count must contain initialized values.
+    /// Drops every allocated value; none may have been taken.
     pub fn drop_allocated_values(&mut self) {
-        let count = *self.next.get_mut() as usize;
-        for i in 0..count {
-            let seg_idx = segment_of(i as u32);
-            let off = offset_of(i as u32);
-            let ptr = *self.segments[seg_idx].get_mut();
-            debug_assert!(!ptr.is_null());
-            // SAFETY: &mut self guarantees no concurrent access; every
-            // slot below `count` was written by a prior alloc and not
-            // taken (Arena exposes no take path).
+        let count = std::mem::take(self.next.get_mut());
+        for idx in 0..count {
+            // SAFETY: &mut self, and every slot below `count` was written.
             unsafe {
-                (*(*ptr).slot(off).get()).assume_init_drop();
-            }
-        }
-    }
-
-    /// Free all heap-allocated segments.
-    /// Called by both Arena and ContArena Drop impls after any
-    /// value cleanup.
-    pub fn drop_segments(&mut self) {
-        for entry in self.segments.iter_mut() {
-            let ptr = *entry.get_mut();
-            if !ptr.is_null() {
-                // SAFETY: non-null segment pointers all came from
-                // Box::into_raw in ensure_segment_slow; &mut self
-                // guarantees no concurrent readers.
-                unsafe {
-                    drop(Box::from_raw(ptr));
-                }
-            }
-        }
-    }
-
-    /// Ensure the segment at `seg_idx` is allocated. Returns a reference.
-    /// Concurrent calls for the same segment race on the AtomicPtr —
-    /// exactly one thread installs its allocation, losers free theirs.
-    #[inline]
-    fn ensure_segment(&self, seg_idx: usize) -> &Segment<T> {
-        let ptr = self.segments[seg_idx].load(Ordering::Acquire);
-        if !ptr.is_null() {
-            // SAFETY: installed segments live for &self's lifetime —
-            // they are freed only in Drop via &mut self.
-            return unsafe { &*ptr };
-        }
-        self.ensure_segment_slow(seg_idx)
-    }
-
-    #[cold]
-    fn ensure_segment_slow(&self, seg_idx: usize) -> &Segment<T> {
-        let new_seg = Box::into_raw(Box::new(Segment::new()));
-        match self.segments[seg_idx].compare_exchange(
-            std::ptr::null_mut(),
-            new_seg,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        ) {
-            // SAFETY: new_seg came from Box::into_raw above; the CAS
-            // transfers ownership of the allocation to `self.segments[seg_idx]`
-            // on Ok. On Err, we reclaim the unused box and return the
-            // winner — which, by the same argument in the Ok path from
-            // whichever thread won, now owns its allocation and will
-            // outlive this borrow.
-            Ok(_) => unsafe { &*new_seg },
-            Err(existing) => {
-                unsafe {
-                    drop(Box::from_raw(new_seg));
-                }
-                unsafe { &*existing }
+                (*self.slots.slot(idx).get()).assume_init_drop();
             }
         }
     }
@@ -263,7 +116,7 @@ mod tests {
                 })
             })
             .collect();
-        let all: Vec<Vec<u32>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let all: Vec<Vec<usize>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
         for (t, indices) in all.iter().enumerate() {
             for (i, &idx) in indices.iter().enumerate() {
                 assert_eq!(unsafe { *slab.get_ref(idx) }, t * 1000 + i);
@@ -288,7 +141,7 @@ mod tests {
                     })
                 })
                 .collect();
-            let indices: Vec<u32> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+            let indices: Vec<usize> = handles.into_iter().map(|h| h.join().unwrap()).collect();
             // All indices should be distinct
             let mut sorted = indices.clone();
             sorted.sort();
@@ -314,7 +167,6 @@ mod tests {
             slab.alloc(Dropper);
             slab.alloc(Dropper);
             slab.drop_allocated_values();
-            slab.drop_segments();
             // Prevent SegmentedSlab's own drop from running (we already cleaned up)
             std::mem::forget(slab);
         }

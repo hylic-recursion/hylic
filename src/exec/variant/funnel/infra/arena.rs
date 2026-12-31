@@ -1,8 +1,8 @@
 //! `Arena<T>`: growable bump-allocated slab for ChainNodes.
 //!
-//! Backed by SegmentedSlab: lazily-allocated 64-slot segments.
+//! Backed by SegmentedSlab.
 //! `alloc(value)` writes to the next slot and returns an `ArenaIdx`
-//! (u32, Copy). No refcounting. References are stable — new segment
+//! (Copy). No refcounting. References are stable — new segment
 //! allocations never invalidate existing references.
 //!
 //! Safety: the arena's lifetime must encompass all references to its slots.
@@ -13,7 +13,7 @@ use super::segmented_slab::SegmentedSlab;
 
 /// Index into an Arena. Copy, no refcount.
 #[derive(Clone, Copy)]
-pub struct ArenaIdx(u32);
+pub struct ArenaIdx(usize);
 
 pub(crate) struct Arena<T>(SegmentedSlab<T>);
 
@@ -43,7 +43,6 @@ impl<T> Arena<T> {
 impl<T> Drop for Arena<T> {
     fn drop(&mut self) {
         self.0.drop_allocated_values();
-        self.0.drop_segments();
     }
 }
 

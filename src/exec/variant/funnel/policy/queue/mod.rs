@@ -17,7 +17,7 @@ use crate::exec::funnel::cps::cont::FunnelTask;
 // ANCHOR: task_ops
 /// Per-worker task operations. Each WorkStealing::Handle implements this.
 pub trait TaskOps<N, H, R> {
-    /// Returns None on success, Some(task) if queue full (caller executes inline).
+    /// Some(task) hands the task back; the caller executes it.
     fn push(&self, task: FunnelTask<N, H, R>) -> Option<FunnelTask<N, H, R>>;
     fn try_acquire(&self) -> Option<FunnelTask<N, H, R>>;
 }

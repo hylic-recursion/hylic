@@ -8,6 +8,7 @@ mod api;
 mod correctness;
 mod interleaving;
 mod panics;
+mod size;
 mod slow;
 mod stress;
 
